@@ -60,7 +60,7 @@ Strategy, Visitor, and similar designs can intentionally separate data and behav
 
 ```sh
 dotnet pack ElegantObjects.slnx -c Release -o artifacts/packages
-dotnet tool install ElegantObjects.Cli --version 0.3.0 \
+dotnet tool install ElegantObjects.Cli --version 0.3.1 \
   --add-source ./artifacts/packages --tool-path ./artifacts/tools
 ./artifacts/tools/eo-lint /path/to/App.csproj
 ```
@@ -69,7 +69,7 @@ Install the locally built analyzer into a consumer project:
 
 ```sh
 dotnet add /path/to/App.csproj package ElegantObjects.Analyzers \
-  --version 0.3.0 --source "$PWD/artifacts/packages"
+  --version 0.3.1 --source "$PWD/artifacts/packages"
 ```
 
 Use `PrivateAssets="all"` on its `PackageReference` to keep analyzer tooling from
@@ -104,15 +104,15 @@ artifacts. The publishing job exchanges GitHub's OIDC token for a short-lived
 NuGet key and pushes those exact packages. Push/PR events perform the normal build;
 the publish job runs on manual dispatch. API-key secrets are not needed for this flow.
 
-The version comes from `Directory.Build.props` (currently `0.3.0`). Increment it
+The version comes from `Directory.Build.props` (currently `0.3.1`). Increment it
 before publishing changed package contents. Reruns skip versions already uploaded,
 which also allows retrying after only one of the two packages was published.
 
 After NuGet validation and indexing complete, consumers can install with:
 
 ```sh
-dotnet add MyApp.csproj package ElegantObjects.Analyzers --version 0.3.0
-dotnet tool install --global ElegantObjects.Cli --version 0.3.0
+dotnet add MyApp.csproj package ElegantObjects.Analyzers --version 0.3.1
+dotnet tool install --global ElegantObjects.Cli --version 0.3.1
 ```
 
 ## Rule configuration
@@ -147,7 +147,10 @@ not police pragma comments or `.editorconfig` exclusions.
 
 The CLI uses `MSBuildWorkspace` and your project's references, language version,
 conditional compilation, and analyzer configuration. `.csproj` analyzes that project
-(references are loaded for semantics); `.sln`/`.slnx` analyzes all C# projects.
+(references are loaded for semantics); `.sln`/`.slnx` analyzes C# projects and skips
+non-C# solution entries, such as JavaScript `.esproj` web apps. ASP.NET Core web
+apps using `.csproj` are analyzed normally. A solution containing only non-C#
+projects returns a clean report with zero findings.
 Generated code is excluded by Roslyn's generated-code handling.
 For multi-targeting, use `--framework net10.0` (or another declared target) and run once
 per target; without this option the MSBuild design-time default is used.

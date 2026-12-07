@@ -12,6 +12,98 @@ namespace ElegantObjects.Tests;
 
 public sealed class CliIntegrationTests
 {
+    [Theory]
+    [InlineData(".sln")]
+    [InlineData(".slnx")]
+    public async Task Solution_skips_non_csharp_entries_but_still_analyzes_csharp_web_apps(string extension)
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "opencode", "eo-lint-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var api = Directory.CreateDirectory(Path.Combine(directory, "API")).FullName;
+            var client = Directory.CreateDirectory(Path.Combine(directory, "Client")).FullName;
+            await File.WriteAllTextAsync(Path.Combine(client, "Client.esproj"), "<Project />");
+            var project = Path.Combine(api, "API.csproj");
+            await File.WriteAllTextAsync(project, """
+                <Project Sdk="Microsoft.NET.Sdk.Web">
+                  <PropertyGroup>
+                    <TargetFramework>net10.0</TargetFramework>
+                    <OutputType>Library</OutputType>
+                  </PropertyGroup>
+                  <ItemGroup Condition="'$(SolutionDir)' != ''">
+                    <Compile Include="$(SolutionDir)Shared.cs" />
+                    <ProjectReference Include="../Client/Client.esproj" ReferenceOutputAssembly="false" />
+                  </ItemGroup>
+                </Project>
+                """);
+            await File.WriteAllTextAsync(Path.Combine(directory, "Shared.cs"), "public record Reply;");
+            await File.WriteAllTextAsync(Path.Combine(directory, ".editorconfig"), """
+                root = true
+                [*.cs]
+                dotnet_analyzer_diagnostic.category-ElegantObjects.severity = none
+                dotnet_diagnostic.EO0005.severity = warning
+                """);
+            var source = Path.Combine(api, "Api.cs");
+            await File.WriteAllTextAsync(source, "public sealed class Api { public Reply Get() => new(); }");
+            var restore = await ProcessAsync(directory, "restore", project);
+            Assert.True(restore.ExitCode == 0, restore.Output + restore.Error);
+            var solution = Path.Combine(directory, "App" + extension);
+            const string header = "Microsoft Visual Studio Solution File, Format Version 12.00\n";
+            const string frontendEntry = """
+                Project("{54A90642-561A-4BB1-A94E-469ADEE60C69}") = "Client", "Client\Client.esproj", "{8E111E54-F09D-49F6-802E-86433135481F}"
+                EndProject
+                """;
+            const string apiEntry = """
+                Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "API", "API\API.csproj", "{02B900CA-AF10-46A3-BD74-53C53522062A}"
+                EndProject
+                """;
+            await File.WriteAllTextAsync(solution, extension == ".sln"
+                ? header + frontendEntry + "\n" + apiEntry + "\nGlobal\nEndGlobal\n"
+                : "<Solution><Project Path=\"Client/Client.esproj\"/><Project Path=\"API/API.csproj\"/></Solution>");
+
+            var lint = await CliAsync(directory, solution);
+            Assert.True(lint.ExitCode == 1, lint.Output + lint.Error);
+            using (var document = JsonDocument.Parse(lint.Output))
+            {
+                Assert.Empty(document.RootElement.GetProperty("errors").EnumerateArray());
+                var finding = Assert.Single(document.RootElement.GetProperty("diagnostics").EnumerateArray());
+                Assert.Equal("EO0005", finding.GetProperty("id").GetString());
+                Assert.Equal(project, finding.GetProperty("project").GetString());
+            }
+
+            await File.WriteAllTextAsync(source, "public class Broken { public MissingType Value; }");
+            var broken = await CliAsync(directory, solution);
+            Assert.Equal(2, broken.ExitCode);
+            using (var document = JsonDocument.Parse(broken.Output))
+                Assert.Contains(document.RootElement.GetProperty("errors").EnumerateArray(),
+                    error => error.GetProperty("code").GetString() == "CS0246");
+
+            File.Delete(project);
+            var missing = await CliAsync(directory, solution);
+            Assert.Equal(2, missing.ExitCode);
+            using (var document = JsonDocument.Parse(missing.Output))
+                Assert.Contains(document.RootElement.GetProperty("errors").EnumerateArray(),
+                    error => error.GetProperty("code").GetString() == "workspace-load"
+                        && error.GetProperty("message").GetString()!.Contains("API.csproj", StringComparison.Ordinal));
+
+            await File.WriteAllTextAsync(solution, extension == ".sln"
+                ? header + frontendEntry + "\nGlobal\nEndGlobal\n"
+                : "<Solution><Project Path=\"Client/Client.esproj\"/></Solution>");
+            var skipped = await CliAsync(directory, solution);
+            Assert.True(skipped.ExitCode == 0, skipped.Output + skipped.Error);
+            using (var document = JsonDocument.Parse(skipped.Output))
+            {
+                Assert.Empty(document.RootElement.GetProperty("diagnostics").EnumerateArray());
+                Assert.Empty(document.RootElement.GetProperty("errors").EnumerateArray());
+            }
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
     [Fact]
     public async Task Loads_real_projects_honors_editorconfig_and_reports_failures_as_json()
     {

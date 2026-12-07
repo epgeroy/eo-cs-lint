@@ -28,12 +28,8 @@ public static class LintRunner
         if (framework != null)
             properties["TargetFramework"] = framework;
         using var workspace = MSBuildWorkspace.Create(properties);
+        workspace.SkipUnrecognizedProjects = true;
         var errors = new ConcurrentBag<ToolError>();
-        using var workspaceFailures = workspace.RegisterWorkspaceFailedHandler(args =>
-        {
-            // Even a warning can mean missing references and incomplete semantic analysis.
-            errors.Add(new ToolError("workspace-load", args.Diagnostic.Message));
-        });
         IEnumerable<Project> projects;
         if (extension == ".csproj")
             projects = [await workspace.OpenProjectAsync(path, cancellationToken: cancellationToken)];
@@ -99,7 +95,15 @@ public static class LintRunner
                     historySources.Add(new HistorySource(projectPath, Location.Create(tree, new Microsoft.CodeAnalysis.Text.TextSpan(0, 0)), severities));
                 }
         }
-        if (analyzed == 0)
+        var workspaceDiagnostics = workspace.Diagnostics;
+        var skippedProjects = extension != ".csproj" && (analyzed == 0 || !workspaceDiagnostics.IsEmpty)
+            ? await SolutionProjectSkips.ReadAsync(path, cancellationToken) : null;
+        // Roslyn reports skipped solution entries as failures, even for build-only
+        // ProjectReferences. Other diagnostics can indicate incomplete C# semantics.
+        foreach (var diagnostic in workspaceDiagnostics)
+            if (skippedProjects?.IsExpected(diagnostic) != true)
+                errors.Add(new ToolError("workspace-load", diagnostic.Message));
+        if (analyzed == 0 && skippedProjects?.OnlyNonCSharpProjects != true)
             errors.Add(new ToolError("no-csharp-projects", "The input contains no C# projects."));
         if (historyCommits > 0 && analyzed > 0)
         {
