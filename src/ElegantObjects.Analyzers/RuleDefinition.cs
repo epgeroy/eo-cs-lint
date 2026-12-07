@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Collections.Generic;
 using Microsoft.CodeAnalysis;
 
 namespace ElegantObjects.Analyzers;
@@ -7,13 +8,14 @@ namespace ElegantObjects.Analyzers;
 public sealed class RuleDefinition
 {
     public RuleDefinition(string id, string name, string title, string rationale, string action,
-        string helpUri, string before, string after, bool enabledByDefault = true)
+        string helpUri, string before, string after, bool enabledByDefault = true, string analysisKind = "source")
     {
         Name = name;
         Rationale = rationale;
         Action = action;
         Before = before;
         After = after;
+        AnalysisKind = analysisKind;
         Descriptor = new DiagnosticDescriptor(id, title, "{0} {1} Reference: {2}",
             "ElegantObjects", DiagnosticSeverity.Warning, enabledByDefault, rationale, helpUri);
     }
@@ -24,8 +26,10 @@ public sealed class RuleDefinition
     public string Action { get; }
     public string Before { get; }
     public string After { get; }
+    public string AnalysisKind { get; }
 
-    public Diagnostic Report(Location location, string evidence, string confidence = "high")
+    public Diagnostic Report(Location location, string evidence, string confidence = "high",
+        IEnumerable<Location>? relatedLocations = null)
     {
         var properties = ImmutableDictionary<string, string?>.Empty
             .Add("ruleName", Name)
@@ -36,7 +40,8 @@ public sealed class RuleDefinition
             .Add("exampleBefore", Before)
             .Add("exampleAfter", After)
             .Add("confidence", confidence)
+            .Add("analysisKind", AnalysisKind)
             .Add("fixKind", "manual");
-        return Diagnostic.Create(Descriptor, location, properties, evidence, Action, Descriptor.HelpLinkUri);
+        return Diagnostic.Create(Descriptor, location, relatedLocations, properties, evidence, Action, Descriptor.HelpLinkUri);
     }
 }

@@ -1,4 +1,4 @@
-# Agent feedback contract v1.0
+# Agent feedback contract v1.1
 
 Invoke the installed `eo-lint` tool or built DLL. JSON is the default. Parse stdout
 as one object and inspect `status`/`exitCode` before interpreting the findings.
@@ -6,7 +6,7 @@ as one object and inspect `status`/`exitCode` before interpreting the findings.
 
 An analysis response contains:
 
-- `schemaVersion`: `"1.0"`
+- `schemaVersion`: `"1.1"`
 - `status`: `"clean"`, `"findings"`, or `"failed"`
 - `exitCode`: `0`, `1`, or `2` (also returned by the process)
 - `summary`: finding, error, and warning counts
@@ -29,6 +29,8 @@ Each finding includes:
 | `confidence` | `high` for a rule match, `heuristic` for Feature Envy |
 | `fixKind` | `manual` (no automatic edit is supplied) |
 | `example` | Original illustrative C# `before` and `after` snippets |
+| `analysisKind` | `source` for Roslyn checks, `history` for optional Git analysis |
+| `relatedLocations` | Other physical source spans supporting a finding, such as duplicate bodies or recurring parameter groups |
 
 End positions are exclusive. Paths use `/` separators. Offsets are Roslyn UTF-16
 text offsets, **not bytes**. `location` can be null for non-source diagnostics.
@@ -50,14 +52,15 @@ For agent loops:
 
 Roslyn diagnostic properties preserve the same guidance as string-valued fields:
 `ruleName`, `evidence`, `rationale`, `suggestedAction`, `helpUri`, `exampleBefore`,
-`exampleAfter`, `confidence`, and `fixKind`. This allows other Roslyn hosts to expose
+`exampleAfter`, `confidence`, `analysisKind`, and `fixKind`. Related spans use
+Roslyn `Diagnostic.AdditionalLocations`. This allows other Roslyn hosts to expose
 agent-friendly feedback without using this CLI.
 
 ## Error example
 
 ```json
 {
-  "schemaVersion": "1.0",
+  "schemaVersion": "1.1",
   "status": "failed",
   "exitCode": 2,
   "summary": { "findings": 0, "errors": 1, "warnings": 0 },

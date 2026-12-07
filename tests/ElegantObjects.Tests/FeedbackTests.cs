@@ -16,7 +16,7 @@ public sealed class FeedbackTests
         var report = Feedback.Report([Feedback.FromDiagnostic("Example.csproj", diagnostic)], []);
         using var json = JsonDocument.Parse(JsonSerializer.Serialize(report, Feedback.JsonOptions));
         var root = json.RootElement;
-        Assert.Equal("1.0", root.GetProperty("schemaVersion").GetString());
+        Assert.Equal("1.1", root.GetProperty("schemaVersion").GetString());
         Assert.Equal(1, root.GetProperty("exitCode").GetInt32());
         var finding = root.GetProperty("diagnostics")[0];
         Assert.Equal("avoid-getters", finding.GetProperty("rule").GetString());

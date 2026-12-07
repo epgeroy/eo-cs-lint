@@ -84,7 +84,57 @@ public sealed class CliIntegrationTests
             var catalog = await CliAsync(directory, "rules");
             Assert.Equal(0, catalog.ExitCode);
             using (var document = JsonDocument.Parse(catalog.Output))
-                Assert.Equal(18, document.RootElement.GetProperty("rules").GetArrayLength());
+                Assert.Equal(50, document.RootElement.GetProperty("rules").GetArrayLength());
+
+            const string conditionsConfig = """
+                root = true
+                [*.cs]
+                dotnet_analyzer_diagnostic.category-ElegantObjects.severity = none
+                dotnet_diagnostic.EO0019.severity = warning
+                """;
+            await File.WriteAllTextAsync(source,
+                "class C { public bool Valid(bool allowed, int length, int age) => allowed && length > 1 || age > 10; }");
+            var configurationPath = Path.Combine(directory, ".editorconfig");
+            await File.WriteAllTextAsync(configurationPath, conditionsConfig + "\neo_named_predicates_min_conditions = 4\n");
+            Assert.Equal(0, (await CliAsync(directory, project)).ExitCode);
+            await File.WriteAllTextAsync(configurationPath, conditionsConfig + "\neo_named_predicates_min_conditions = 3\n");
+            var conditions = await CliAsync(directory, project);
+            Assert.Equal(1, conditions.ExitCode);
+            using (var document = JsonDocument.Parse(conditions.Output))
+            {
+                var diagnostic = Assert.Single(document.RootElement.GetProperty("diagnostics").EnumerateArray());
+                Assert.Equal("EO0019", diagnostic.GetProperty("id").GetString());
+                Assert.Equal("name-complex-conditions", diagnostic.GetProperty("rule").GetString());
+                Assert.Equal("https://refactoring.guru/decompose-conditional", diagnostic.GetProperty("helpUri").GetString());
+                Assert.Contains("short-circuiting", diagnostic.GetProperty("suggestedAction").GetString()!, StringComparison.Ordinal);
+            }
+
+            await File.WriteAllTextAsync(configurationPath, """
+                root = true
+                [*.cs]
+                dotnet_analyzer_diagnostic.category-ElegantObjects.severity = none
+                dotnet_diagnostic.EO0024.severity = warning
+                eo_data_clump_occurrences = 2
+                """);
+            await File.WriteAllTextAsync(source, """
+                class A { public void Run(string street,string city,string zip) {} }
+                class B { public void Run(string street,string city,string zip) {} }
+                """);
+            var clumps = await CliAsync(directory, project);
+            Assert.Equal(1, clumps.ExitCode);
+            using (var document = JsonDocument.Parse(clumps.Output))
+            {
+                var diagnostic = Assert.Single(document.RootElement.GetProperty("diagnostics").EnumerateArray());
+                Assert.Equal("EO0024", diagnostic.GetProperty("id").GetString());
+                Assert.Equal("source", diagnostic.GetProperty("analysisKind").GetString());
+                Assert.Single(diagnostic.GetProperty("relatedLocations").EnumerateArray());
+            }
+            var missingHistory = await CliAsync(directory, project, "--history-commits", "100");
+            Assert.Equal(2, missingHistory.ExitCode);
+            using (var document = JsonDocument.Parse(missingHistory.Output))
+                Assert.Contains(document.RootElement.GetProperty("errors").EnumerateArray(),
+                    error => error.GetProperty("code").GetString() == "history-analysis");
+            Assert.Equal(2, (await CliAsync(directory, project, "--history-commits", "0")).ExitCode);
         }
         finally
         {

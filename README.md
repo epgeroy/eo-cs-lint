@@ -4,6 +4,9 @@ An extensible **Roslyn** Elegant Objects C# linter inspired by the 17 rules in
 [`eo-kt-lint`](https://github.com/Skufler/eo-kt-lint).
 Includes a NuGet analyzer for IDE/build feedback and a .NET CLI for agents and CI.
 
+The catalog contains **50 rules: 48 Roslyn rules and 2 optional Git-history checks**.
+See the [full smell inventory and detection boundaries](docs/catalog-smells.md).
+
 Every EO diagnostic has a stable ID, precise source span, observed evidence, rationale,
 suggested action, an illustrative before/after example, and a relevant reference.
 The CLI defaults to deterministic, versioned JSON. Refactoring suggestions require
@@ -57,7 +60,7 @@ Strategy, Visitor, and similar designs can intentionally separate data and behav
 
 ```sh
 dotnet pack ElegantObjects.slnx -c Release -o artifacts/packages
-dotnet tool install ElegantObjects.Cli --version 0.1.0 \
+dotnet tool install ElegantObjects.Cli --version 0.2.0 \
   --add-source ./artifacts/packages --tool-path ./artifacts/tools
 ./artifacts/tools/eo-lint /path/to/App.csproj
 ```
@@ -66,7 +69,7 @@ Install the locally built analyzer into a consumer project:
 
 ```sh
 dotnet add /path/to/App.csproj package ElegantObjects.Analyzers \
-  --version 0.1.0 --source "$PWD/artifacts/packages"
+  --version 0.2.0 --source "$PWD/artifacts/packages"
 ```
 
 Use `PrivateAssets="all"` on its `PackageReference` to keep analyzer tooling from
@@ -83,7 +86,7 @@ dotnet build /path/to/App.csproj -p:ErrorLog=eo.sarif,version=2.1
 ## Configuration
 
 Use normal Roslyn `.editorconfig` severity settings (`none`, `silent`, `suggestion`,
-`warning`, `error`). The first 17 rules default to warning: this is a strict EO profile,
+`warning`, `error`). EO0001–EO0017 and EO0019 default to warning: this is a strict EO profile,
 including opinions such as avoiding private methods and public properties.
 Tune the profile to your project's contracts.
 
@@ -95,6 +98,7 @@ dotnet_diagnostic.EO0018.severity = warning
 eo_max_fields = 4
 eo_max_public_methods = 5
 eo_feature_envy_min_members = 3
+eo_named_predicates_min_conditions = 3
 
 [**/*Tests.cs]
 dotnet_diagnostic.EO0004.severity = none
@@ -140,8 +144,74 @@ Run `eo-lint rules` for the full machine-readable rule catalog and examples.
 | EO0016 | skip-requires-reason | Explain suppressed diagnostics and skipped tests |
 | EO0017 | test-must-assert | Recognized direct assertions in test methods |
 | EO0018 | feature-envy | Opt-in semantic, receiver-aware data-access heuristic |
+| EO0019 | name-complex-conditions | Chains of 3+ predicates must express inline checks through named boolean values/calls |
 
-## Agent integration
+### Intention-revealing conditions
+
+EO0019 flags implementation details mixed into `&&` / `||` chains with **3 or more
+predicates** (two operators). For example:
+
+```csharp
+// Reported: inline comparisons hide the decision's intent.
+if (user.IsAuthenticated && discount.Length > 1 || user.SignUpDate > tenMonthsAgo)
+{
+    ApplyOffer();
+}
+
+// Accepted: names communicate the business decision.
+if (user.IsAuthenticated && CanHaveDiscount(discount) || IsPremiumTier(user))
+{
+    ApplyOffer();
+}
+```
+
+Named boolean locals, fields, properties, parameters, and predicate calls are
+accepted, including negation. Parentheses preserve grouping but do not reset the
+predicate count. A long chain containing even one remaining inline check is
+reported once. Naming the enclosing method alone does not hide its complex body.
+
+Use meaningful domain names when extracting checks, and preserve short-circuit
+evaluation. In particular, `TryGetValue` and null/pattern guards must still protect
+dependent checks; eagerly computing every condition into a local can change behavior.
+See [Decompose Conditional](https://refactoring.guru/decompose-conditional) and the
+[precise rule boundaries](docs/rules.md#eo0019-name-complex-conditions).
+
+## Catalog smell review
+
+The broader design-smell rules EO0020–EO0050 are **opt-in**. Enable individual
+rules in `.editorconfig`, or merge the supplied
+[catalog review profile](config/catalog-review.editorconfig) into your configuration.
+The profile enables every catalog candidate, including Feature Envy, alongside the
+existing EO defaults.
+
+```ini
+[*.cs]
+dotnet_diagnostic.EO0023.severity = warning
+dotnet_diagnostic.EO0033.severity = suggestion
+dotnet_diagnostic.EO0040.severity = warning
+eo_max_parameters = 4
+eo_duplicate_min_statements = 5
+eo_message_chain_length = 3
+```
+
+Compilation-wide checks operate within each project, with related source locations
+in their feedback. They report review candidates with concrete measurements and
+`confidence: "heuristic"`; parameter reassignment is a direct match.
+
+For Divergent Change (EO0029) and Shotgun Surgery (EO0031), opt into read-only Git
+analysis over a bounded window of non-merge commits:
+
+```sh
+eo-lint MyApp.csproj --history-commits 100
+```
+
+This explicitly enables both history checks, subject to `.editorconfig` severity
+overrides. Git must be installed and the input must be inside a repository with
+commits. Missing history produces a structured failure rather than a clean result.
+History findings include commit IDs, related files, and `analysisKind: "history"`.
+They analyze file-level co-change signals, not the intent of a change.
+
+## Agent feedback
 
 See [the feedback contract](docs/agent-feedback.md) and
 [JSON Schema](docs/feedback.schema.json). All analysis output, including failures, is

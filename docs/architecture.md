@@ -22,6 +22,13 @@ IElegantObjectsRule + RuleDefinition
 - **Feedback** is projected from Roslyn `Diagnostic.Properties`, not rebuilt by
   a second set of CLI rules. Standard hosts also receive an actionable message and
   `HelpLinkUri`. The `rules` command exposes the same catalog without compiling a project.
+- **Catalog smells** add opt-in per-method/type and per-compilation analyses.
+  Cross-file matches carry `Diagnostic.AdditionalLocations`, projected into JSON
+  `relatedLocations`. See [detection boundaries](catalog-smells.md).
+- **History analysis** is an optional, bounded, read-only Git pass in the CLI.
+  `HistoryRuleCatalog` supplies shared metadata without advertising CLI-only rules
+  as compiler diagnostics. It uses file-level change evidence and existing report
+  serialization, with `analysisKind: "history"`.
 - **Tests** compile snippets with Roslyn and verify diagnostics, scope boundaries,
   metadata, and false positives. Integration tests invoke the CLI against a restored
   real project/solution to check `.editorconfig`, suppression, and JSON failure behavior.

@@ -1,0 +1,48 @@
+# Merge these entries into the consuming project's .editorconfig.
+# All broader design smells are review candidates. History rules also require
+# eo-lint ... --history-commits 100; they do not run inside the compiler.
+[*.cs]
+dotnet_diagnostic.EO0018.severity = warning
+dotnet_diagnostic.EO0019.severity = warning
+dotnet_diagnostic.EO0020.severity = warning
+dotnet_diagnostic.EO0021.severity = warning
+dotnet_diagnostic.EO0022.severity = warning
+dotnet_diagnostic.EO0023.severity = warning
+dotnet_diagnostic.EO0024.severity = warning
+dotnet_diagnostic.EO0025.severity = warning
+dotnet_diagnostic.EO0026.severity = warning
+dotnet_diagnostic.EO0027.severity = warning
+dotnet_diagnostic.EO0028.severity = warning
+dotnet_diagnostic.EO0029.severity = warning
+dotnet_diagnostic.EO0030.severity = warning
+dotnet_diagnostic.EO0031.severity = warning
+dotnet_diagnostic.EO0032.severity = warning
+dotnet_diagnostic.EO0033.severity = warning
+dotnet_diagnostic.EO0034.severity = warning
+dotnet_diagnostic.EO0035.severity = warning
+dotnet_diagnostic.EO0036.severity = warning
+dotnet_diagnostic.EO0037.severity = warning
+dotnet_diagnostic.EO0038.severity = warning
+dotnet_diagnostic.EO0039.severity = warning
+dotnet_diagnostic.EO0040.severity = warning
+dotnet_diagnostic.EO0041.severity = warning
+dotnet_diagnostic.EO0042.severity = warning
+dotnet_diagnostic.EO0043.severity = warning
+dotnet_diagnostic.EO0044.severity = warning
+dotnet_diagnostic.EO0045.severity = warning
+dotnet_diagnostic.EO0046.severity = warning
+dotnet_diagnostic.EO0047.severity = warning
+dotnet_diagnostic.EO0048.severity = warning
+dotnet_diagnostic.EO0049.severity = warning
+dotnet_diagnostic.EO0050.severity = warning
+
+eo_max_statements = 30
+eo_max_class_members = 20
+eo_primitive_min_members = 3
+eo_max_parameters = 4
+eo_data_clump_size = 3
+eo_data_clump_occurrences = 3
+eo_duplicate_min_statements = 5
+eo_message_chain_length = 3
+eo_max_nesting = 3
+eo_whole_object_min_members = 3

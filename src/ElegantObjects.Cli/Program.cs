@@ -10,7 +10,7 @@ namespace ElegantObjects.Cli;
 internal static class Program
 {
     private const string Usage = """
-        eo-lint <project.csproj|solution.sln|solution.slnx> [--format json|text] [--framework net10.0]
+        eo-lint <project.csproj|solution.sln|solution.slnx> [--format json|text] [--framework net10.0] [--history-commits 100]
         eo-lint rules
 
         JSON is the default output. Run dotnet restore on the target before linting.
@@ -35,6 +35,7 @@ internal static class Program
             if (args.Length == 0 || args[0].StartsWith("--", StringComparison.Ordinal))
                 throw new ArgumentException(Usage);
             string? framework = null;
+            var historyCommits = 0;
             var seen = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
             for (var index = 1; index < args.Length; index += 2)
             {
@@ -47,6 +48,9 @@ internal static class Program
                         break;
                     case "--framework" when !string.IsNullOrWhiteSpace(args[index + 1]):
                         framework = args[index + 1];
+                        break;
+                    case "--history-commits" when int.TryParse(args[index + 1], out var count) && count is >= 1 and <= 1000:
+                        historyCommits = count;
                         break;
                     default:
                         throw new ArgumentException($"Invalid option or value: {args[index]} {args[index + 1]}");
@@ -61,7 +65,7 @@ internal static class Program
             // Keep MSBuild-dependent types in LintRunner so the locator registers before
             // the JIT loads any Microsoft.Build assemblies.
             MSBuildLocator.RegisterDefaults();
-            var report = await LintRunner.RunAsync(args[0], framework, cancellation.Token);
+            var report = await LintRunner.RunAsync(args[0], framework, cancellation.Token, historyCommits);
             Write(report, text);
             return report.ExitCode;
         }
@@ -88,6 +92,8 @@ internal static class Program
             Console.WriteLine($"{location?.Path}({location?.Start.Line},{location?.Start.Column}): {finding.Severity} {finding.Id}: {finding.Message}");
             Console.WriteLine($"  Why: {finding.Rationale}");
             Console.WriteLine($"  Confidence: {finding.Confidence}; fix: {finding.FixKind}");
+            foreach (var related in finding.RelatedLocations)
+                Console.WriteLine($"  Related: {related.Path}({related.Start.Line},{related.Start.Column})");
             if (finding.Example is { } example)
             {
                 Console.WriteLine($"  Before: {example.Before}");

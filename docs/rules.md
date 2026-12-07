@@ -109,3 +109,50 @@ analysis are outside this initial implementation. Repeated reads of one member
 count once. The suggestion is Move Method or Extract Method, following
 [Refactoring.Guru](https://refactoring.guru/smells/feature-envy). Deliberate Strategy
 or Visitor separation may be justified; this heuristic cannot decide design intent.
+
+## EO0019: Name complex conditions
+
+Enabled as a warning by default. `eo_named_predicates_min_conditions` is the minimum
+number of predicates in a chain that requires named checks; the default is **3**,
+so `a && b || c` reaches the threshold. Set it to `4` to apply the policy only to
+chains with more than three predicates.
+
+The rule uses Roslyn operations to examine built-in boolean `&&` and `||` chains
+in any expression context, including `if`, loops, return expressions, initializers,
+local functions, and lambdas:
+
+- Flatten connected `&&` / `||` operations, looking through parentheses and boolean
+  negation. Count leaf predicates, not operators. Mixed operators keep their original
+  precedence and grouping; counting does not imply that they can be reassociated.
+- At the threshold, every leaf must be a named boolean local, parameter, field,
+  non-indexer property, or named predicate/delegate call. Negated predicates and
+  awaited boolean predicates are accepted.
+- Equality/relational comparisons, `is` patterns, literals, array/indexer reads,
+  ternaries, and other inline expressions require extraction when used as leaves
+  of a long chain. `x is A or B` is one inline predicate, not two.
+- Report once per maximal connected chain. Evidence includes the total predicate
+  count, configured threshold, inline-check count, and up to three offending
+  snippets in source order.
+- Separate method-call arguments, lambdas, and conditional branches are independent
+  expressions; the rule does not inline callees or track aliases. A named method
+  wrapping a complex chain can still be reported for its own body.
+- Bitwise `&`, `|`, `^`, overloaded logical operators, dynamic operations, and
+  standalone pattern combinators do not themselves form chains under this rule.
+- Naming quality and business meaning cannot be proven statically. `a && b && c`
+  is structurally accepted even if those names are poor; the feedback explicitly
+  recommends intention-revealing names. Calls are accepted as named abstractions
+  without judging their internals at the call site.
+
+For a long `ValidSubject` predicate, split the decision into domain predicates such
+as `HasMatchingSubject`, `HasValidRemoval`, `HasValidInvitation`, and
+`HasValidOwnershipDecision`, decomposing those bodies if they still contain long
+raw chains. Prefer behavior on the object that owns the data, or local predicates
+where appropriate, rather than adding private helper methods that conflict with
+the strict EO0014 profile.
+
+Preserve evaluation order and laziness when extracting: `TryGetValue`/pattern-bound
+variables must remain in scope and dependent dereferences must stay guarded.
+Named calls can preserve short-circuit evaluation; moving all checks into eagerly
+evaluated locals may not. No automatic fix is offered for this reason.
+
+Reference: [Decompose Conditional](https://refactoring.guru/decompose-conditional).

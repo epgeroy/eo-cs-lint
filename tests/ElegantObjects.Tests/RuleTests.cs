@@ -29,6 +29,7 @@ public sealed class RuleTests
         yield return ["EO0016", "class C { [Xunit.Fact(Skip = \" \")] public void Test() {} }"];
         yield return ["EO0017", "class C { [Xunit.Fact] public void Test() {} }"];
         yield return ["EO0018", "class Order { public int Price, Quantity, Discount; } class C { public int Total(Order order) => order.Price * order.Quantity - order.Discount; }"];
+        yield return ["EO0019", "class C { public bool Valid(bool authenticated, int length, int age) => authenticated && length > 1 || age > 10; }"];
     }
 
     [Theory]
@@ -65,6 +66,7 @@ public sealed class RuleTests
         yield return ["EO0016", "class C { [Xunit.Fact(Skip = \"Needs database\")] public void Test() {} }"];
         yield return ["EO0017", "class C { [Xunit.Fact] public void Test() { Xunit.Assert.Equal(1, 1); } }"];
         yield return ["EO0018", "class Order { public int Price, Quantity; } class C { public int Total(Order order) => order.Price * order.Quantity; }"];
+        yield return ["EO0019", "class C { public bool Valid(bool authenticated, bool canHaveDiscount, bool isPremiumTier) => authenticated && canHaveDiscount || isPremiumTier; }"];
     }
 
     // Expand the optional expected count so every MemberData row has a consistent shape.
@@ -185,8 +187,9 @@ public sealed class RuleTests
     [Fact]
     public void Catalog_has_unique_stable_identifiers()
     {
-        Assert.Equal(18, RuleCatalog.Rules.Length);
-        Assert.Equal(18, RuleCatalog.Rules.Select(rule => rule.Definition.Descriptor.Id).Distinct().Count());
-        Assert.Equal(18, RuleCatalog.Rules.Select(rule => rule.Definition.Name).Distinct().Count());
+        var definitions = RuleCatalog.Rules.Select(rule => rule.Definition).Concat(HistoryRuleCatalog.Definitions).ToArray();
+        Assert.Equal(48, RuleCatalog.Rules.Length);
+        Assert.Equal(50, definitions.Select(definition => definition.Descriptor.Id).Distinct().Count());
+        Assert.Equal(50, definitions.Select(definition => definition.Name).Distinct().Count());
     }
 }

@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Elegant Objects analysis feedback v1.0",
+  "title": "Elegant Objects analysis feedback v1.1",
   "type": "object",
   "required": ["schemaVersion", "status", "exitCode", "summary", "diagnostics", "errors"],
   "properties": {
-    "schemaVersion": { "const": "1.0" },
+    "schemaVersion": { "const": "1.1" },
     "status": { "enum": ["clean", "findings", "failed"] },
     "exitCode": { "enum": [0, 1, 2] },
     "summary": {
@@ -61,7 +61,7 @@
     },
     "finding": {
       "type": "object",
-      "required": ["project", "id", "rule", "severity", "message", "location", "evidence", "rationale", "suggestedAction", "helpUri", "confidence", "fixKind", "example"],
+      "required": ["project", "id", "rule", "severity", "message", "location", "evidence", "rationale", "suggestedAction", "helpUri", "confidence", "fixKind", "example", "analysisKind", "relatedLocations"],
       "properties": {
         "project": { "type": "string" },
         "id": { "type": "string", "pattern": "^EO[0-9]{4}$" },
@@ -75,6 +75,11 @@
         "helpUri": { "type": "string", "format": "uri" },
         "confidence": { "enum": ["high", "heuristic"] },
         "fixKind": { "const": "manual" },
+        "analysisKind": { "enum": ["source", "history"] },
+        "relatedLocations": {
+          "type": "array",
+          "items": { "allOf": [{ "$ref": "#/$defs/location" }, { "type": "object" }] }
+        },
         "example": {
           "type": "object",
           "required": ["before", "after"],
