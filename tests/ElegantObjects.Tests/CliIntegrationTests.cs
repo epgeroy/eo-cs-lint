@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -84,7 +85,7 @@ public sealed class CliIntegrationTests
             var catalog = await CliAsync(directory, "rules");
             Assert.Equal(0, catalog.ExitCode);
             using (var document = JsonDocument.Parse(catalog.Output))
-                Assert.Equal(50, document.RootElement.GetProperty("rules").GetArrayLength());
+                Assert.Equal(52, document.RootElement.GetProperty("rules").GetArrayLength());
 
             const string conditionsConfig = """
                 root = true
@@ -135,6 +136,35 @@ public sealed class CliIntegrationTests
                 Assert.Contains(document.RootElement.GetProperty("errors").EnumerateArray(),
                     error => error.GetProperty("code").GetString() == "history-analysis");
             Assert.Equal(2, (await CliAsync(directory, project, "--history-commits", "0")).ExitCode);
+
+            await File.WriteAllTextAsync(configurationPath, """
+                root = true
+                [*.cs]
+                dotnet_analyzer_diagnostic.category-ElegantObjects.severity = none
+                dotnet_diagnostic.EO0051.severity = warning
+                dotnet_diagnostic.EO0052.severity = warning
+                eo_partial_min_code_lines = 1
+
+                [ToolOutput.cs]
+                generated_code = true
+                """);
+            await File.WriteAllTextAsync(source, "partial record Invoice; record Extra;");
+            await File.WriteAllTextAsync(Path.Combine(directory, "Invoice.More.cs"), "partial record Invoice;");
+            await File.WriteAllTextAsync(Path.Combine(directory, "View.cs"), "partial class View {}");
+            await File.WriteAllTextAsync(Path.Combine(directory, "ToolOutput.cs"), "partial class View {} class Metadata {}");
+            var layout = await CliAsync(directory, project);
+            Assert.Equal(1, layout.ExitCode);
+            using (var document = JsonDocument.Parse(layout.Output))
+            {
+                var diagnostics = document.RootElement.GetProperty("diagnostics").EnumerateArray().ToArray();
+                Assert.Equal(2, diagnostics.Length);
+                Assert.Contains(diagnostics, d => d.GetProperty("id").GetString() == "EO0051");
+                var partial = Assert.Single(diagnostics, d => d.GetProperty("id").GetString() == "EO0052");
+                var evidence = partial.GetProperty("evidence").GetString()!;
+                Assert.Contains("one-top-level-type", evidence, StringComparison.Ordinal);
+                Assert.DoesNotContain("exceed", evidence, StringComparison.Ordinal);
+                Assert.Single(partial.GetProperty("relatedLocations").EnumerateArray());
+            }
         }
         finally
         {

@@ -145,11 +145,11 @@ public sealed class CatalogSmellTests
     }
 
     [Fact]
-    public void Every_new_source_rule_has_positive_and_negative_cases()
+    public void Every_opt_in_catalog_smell_has_positive_and_negative_cases()
     {
         var ids = Cases().Select(row => (string)row[0]).OrderBy(id => id).ToArray();
-        var expected = RuleCatalog.Rules.Select(rule => rule.Definition.Descriptor.Id)
-            .Where(id => string.CompareOrdinal(id, "EO0020") >= 0).OrderBy(id => id).ToArray();
+        var expected = RuleCatalog.Rules.OfType<ElegantObjects.Analyzers.Rules.SmellRule>()
+            .Select(rule => rule.Definition.Descriptor.Id).OrderBy(id => id).ToArray();
         Assert.Equal(expected, ids);
     }
 

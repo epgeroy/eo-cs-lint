@@ -4,7 +4,7 @@ An extensible **Roslyn** Elegant Objects C# linter inspired by the 17 rules in
 [`eo-kt-lint`](https://github.com/Skufler/eo-kt-lint).
 Includes a NuGet analyzer for IDE/build feedback and a .NET CLI for agents and CI.
 
-The catalog contains **50 rules: 48 Roslyn rules and 2 optional Git-history checks**.
+The catalog contains **52 rules: 50 Roslyn rules and 2 optional Git-history checks**.
 See the [full smell inventory and detection boundaries](docs/catalog-smells.md).
 
 Every EO diagnostic has a stable ID, precise source span, observed evidence, rationale,
@@ -60,7 +60,7 @@ Strategy, Visitor, and similar designs can intentionally separate data and behav
 
 ```sh
 dotnet pack ElegantObjects.slnx -c Release -o artifacts/packages
-dotnet tool install ElegantObjects.Cli --version 0.2.0 \
+dotnet tool install ElegantObjects.Cli --version 0.3.0 \
   --add-source ./artifacts/packages --tool-path ./artifacts/tools
 ./artifacts/tools/eo-lint /path/to/App.csproj
 ```
@@ -69,7 +69,7 @@ Install the locally built analyzer into a consumer project:
 
 ```sh
 dotnet add /path/to/App.csproj package ElegantObjects.Analyzers \
-  --version 0.2.0 --source "$PWD/artifacts/packages"
+  --version 0.3.0 --source "$PWD/artifacts/packages"
 ```
 
 Use `PrivateAssets="all"` on its `PackageReference` to keep analyzer tooling from
@@ -104,21 +104,21 @@ artifacts. The publishing job exchanges GitHub's OIDC token for a short-lived
 NuGet key and pushes those exact packages. Push/PR events perform the normal build;
 the publish job runs on manual dispatch. API-key secrets are not needed for this flow.
 
-The version comes from `Directory.Build.props` (currently `0.2.0`). Increment it
+The version comes from `Directory.Build.props` (currently `0.3.0`). Increment it
 before publishing changed package contents. Reruns skip versions already uploaded,
 which also allows retrying after only one of the two packages was published.
 
 After NuGet validation and indexing complete, consumers can install with:
 
 ```sh
-dotnet add MyApp.csproj package ElegantObjects.Analyzers --version 0.2.0
-dotnet tool install --global ElegantObjects.Cli --version 0.2.0
+dotnet add MyApp.csproj package ElegantObjects.Analyzers --version 0.3.0
+dotnet tool install --global ElegantObjects.Cli --version 0.3.0
 ```
 
 ## Rule configuration
 
 Use normal Roslyn `.editorconfig` severity settings (`none`, `silent`, `suggestion`,
-`warning`, `error`). EO0001–EO0017 and EO0019 default to warning: this is a strict EO profile,
+`warning`, `error`). EO0001–EO0017, EO0019, EO0051 and EO0052 default to warning: this is a strict EO profile,
 including opinions such as avoiding private methods and public properties.
 Tune the profile to your project's contracts.
 
@@ -131,6 +131,7 @@ eo_max_fields = 4
 eo_max_public_methods = 5
 eo_feature_envy_min_members = 3
 eo_named_predicates_min_conditions = 3
+eo_partial_min_code_lines = 300
 
 [**/*Tests.cs]
 dotnet_diagnostic.EO0004.severity = none
@@ -177,6 +178,8 @@ Run `eo-lint rules` for the full machine-readable rule catalog and examples.
 | EO0017 | test-must-assert | Recognized direct assertions in test methods |
 | EO0018 | feature-envy | Opt-in semantic, receiver-aware data-access heuristic |
 | EO0019 | name-complex-conditions | Chains of 3+ predicates must express inline checks through named boolean values/calls |
+| EO0051 | one-type-per-file | Declare one top-level class, record, struct, interface, or enum per file |
+| EO0052 | avoid-unnecessary-partial-types | Split handwritten classes/records only above 300 combined code lines, in separate one-type files |
 
 ### Intention-revealing conditions
 

@@ -188,8 +188,8 @@ public sealed class RuleTests
     public void Catalog_has_unique_stable_identifiers()
     {
         var definitions = RuleCatalog.Rules.Select(rule => rule.Definition).Concat(HistoryRuleCatalog.Definitions).ToArray();
-        Assert.Equal(48, RuleCatalog.Rules.Length);
-        Assert.Equal(50, definitions.Select(definition => definition.Descriptor.Id).Distinct().Count());
-        Assert.Equal(50, definitions.Select(definition => definition.Name).Distinct().Count());
+        Assert.Equal(50, RuleCatalog.Rules.Length);
+        Assert.Equal(52, definitions.Select(definition => definition.Descriptor.Id).Distinct().Count());
+        Assert.Equal(52, definitions.Select(definition => definition.Name).Distinct().Count());
     }
 }

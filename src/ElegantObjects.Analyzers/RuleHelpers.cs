@@ -40,6 +40,10 @@ internal static class RuleHelpers
         type.GetMembers().Where(member => !member.IsStatic && !member.IsImplicitlyDeclared
             && (member is IFieldSymbol || member is IPropertySymbol));
 
+    internal static IEnumerable<BaseTypeDeclarationSyntax> TopLevelTypes(CompilationUnitSyntax file) =>
+        file.DescendantNodes(node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+            .OfType<BaseTypeDeclarationSyntax>();
+
     // A C# primary parameter is not automatically a field. Count only parameters used
     // by instance members (including initializers), rather than constructor forwarding.
     internal static int StateCount(INamedTypeSymbol type, Compilation compilation,

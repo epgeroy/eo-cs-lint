@@ -1,0 +1,140 @@
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Xunit;
+
+namespace ElegantObjects.Tests;
+
+public sealed class TypeLayoutTests
+{
+    [Fact]
+    public async Task Names_each_additional_declaration_across_namespaces()
+    {
+        var diagnostics = await AnalyzerTest.Run("""
+            namespace A { record First; }
+            namespace B { struct Second {} interface Third {} enum Fourth {} }
+            """);
+        var extras = diagnostics.Where(d => d.Id == "EO0051").OrderBy(d => d.Location.SourceSpan.Start).ToArray();
+        Assert.Equal(new[] { "Second", "Third", "Fourth" }, extras.Select(d =>
+            d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan)));
+        Assert.All(extras, d =>
+        {
+            var first = Assert.Single(d.AdditionalLocations);
+            Assert.Equal("First", first.SourceTree!.GetText().ToString(first.SourceSpan));
+            Assert.Contains("4 top-level type declarations", d.Properties["evidence"]);
+        });
+    }
+
+    [Theory]
+    [InlineData("namespace Domain; record Order(int Count);")]
+    [InlineData("namespace Domain { class Outer { record Child; enum State {} } }")]
+    [InlineData("delegate void Handler(); class Subscriber {}")]
+    [InlineData("partial interface I {}")]
+    [InlineData("partial struct S {}")]
+    public async Task Allows_single_types_and_ignores_nested_types_for_file_layout(string source)
+    {
+        var diagnostics = await AnalyzerTest.Run(source);
+        Assert.DoesNotContain(diagnostics, d => d.Id is "EO0051" or "EO0052");
+    }
+
+    [Theory]
+    [InlineData("partial class C {}")]
+    [InlineData("partial record C;")]
+    [InlineData("partial record class C;")]
+    [InlineData("partial record struct C;")]
+    [InlineData("class Outer { partial class C {} }")]
+    public async Task Reports_a_single_handwritten_partial_declaration(string source)
+    {
+        var finding = Assert.Single((await AnalyzerTest.Run(source)).Where(d => d.Id == "EO0052"));
+        Assert.Contains("does not span multiple files", finding.Properties["evidence"]);
+        Assert.Empty(finding.AdditionalLocations);
+    }
+
+    [Fact]
+    public async Task Counts_the_declarations_not_the_surrounding_file_or_trivia()
+    {
+        const string first = """
+            using System;
+            namespace Domain;
+            // unrelated file preamble
+            partial record Invoice // a declaration
+            {
+                /* docs
+                 * with multiple lines */
+
+            #if NEVER
+                string Inactive;
+            #endif
+                int Count => 1; /* trailing comment */
+            }
+            """;
+        const string other = "namespace Domain; partial record Invoice;";
+        var findings = await AnalyzerTest.Run(first, secondFile: other, options: Threshold("5"));
+        var finding = Assert.Single(findings.Where(d => d.Id == "EO0052"));
+        Assert.Contains("5 code lines", finding.Properties["evidence"]);
+        Assert.Contains("exceed 5", finding.Properties["evidence"]);
+        Assert.Equal("Other.cs", Assert.Single(finding.AdditionalLocations).SourceTree!.FilePath);
+        Assert.DoesNotContain(await AnalyzerTest.Run(first, secondFile: other, options: Threshold("4")),
+            d => d.Id == "EO0052");
+    }
+
+    [Theory]
+    [InlineData(297, true)]
+    [InlineData(298, false)]
+    public async Task Production_threshold_is_strictly_more_than_300(int fields, bool warn)
+    {
+        var first = "partial class C {\n" + string.Concat(Enumerable.Range(0, fields).Select(i => $"int f{i};\n")) + "}";
+        // One declaration line in the second file, plus two brace/declaration lines in the first.
+        var findings = await AnalyzerTest.Run(first, secondFile: "partial class C {}");
+        Assert.Equal(warn, findings.Any(d => d.Id == "EO0052"));
+    }
+
+    [Fact]
+    public async Task Large_partial_still_requires_one_type_in_every_file()
+    {
+        var findings = await AnalyzerTest.Run("partial class C {}", secondFile: "partial class C {}\nrecord Extra;",
+            options: Threshold("1"));
+        var finding = Assert.Single(findings.Where(d => d.Id == "EO0052"));
+        Assert.Contains("one-top-level-type rule is not met in Other.cs", finding.Properties["evidence"]);
+        Assert.Single(findings.Where(d => d.Id == "EO0051"));
+    }
+
+    [Fact]
+    public async Task Repeated_parts_in_the_same_file_do_not_qualify()
+    {
+        var findings = await AnalyzerTest.Run("partial class C {}\npartial class C {}", options: Threshold("1"));
+        var finding = Assert.Single(findings.Where(d => d.Id == "EO0052"));
+        Assert.Contains("multiple partial declarations occupy the same file", finding.Properties["evidence"]);
+    }
+
+    [Theory]
+    [InlineData("Form.g.cs", "")]
+    [InlineData("Form.Designer.cs", "")]
+    [InlineData("Form.g.i.cs", "")]
+    [InlineData("Form.generated.cs", "")]
+    [InlineData("FormExtras.cs", "// <auto-generated/>\n")]
+    public async Task Generated_companion_exempts_the_handwritten_partial(string path, string header)
+    {
+        var findings = await AnalyzerTest.Run(header + "partial class Form {} class Metadata {}",
+            path: path, secondFile: "partial class Form {}");
+        Assert.DoesNotContain(findings, d => d.Id is "EO0051" or "EO0052");
+    }
+
+    [Fact]
+    public async Task Single_declaration_required_by_a_partial_member_is_valid()
+    {
+        var findings = await AnalyzerTest.Run("partial class C { partial void OnSaved(); }");
+        Assert.DoesNotContain(findings, d => d.Id == "EO0052");
+    }
+
+    [Fact]
+    public async Task Invalid_threshold_falls_back_to_default_and_pragma_works()
+    {
+        var findings = await AnalyzerTest.Run("partial class C {}", secondFile: "partial class C {}", options: Threshold("0"));
+        Assert.Contains("exceed 300", Assert.Single(findings.Where(d => d.Id == "EO0052")).GetMessage());
+        var suppressed = await AnalyzerTest.Run("#pragma warning disable EO0051, EO0052\npartial class C {} record D;");
+        Assert.DoesNotContain(suppressed, d => d.Id is "EO0051" or "EO0052");
+    }
+
+    private static Dictionary<string, string> Threshold(string value) => new() { ["eo_partial_min_code_lines"] = value };
+}

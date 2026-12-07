@@ -54,5 +54,7 @@ public static class RuleCatalog
             new MultiPurposeVariablesRule(),
             new MagicNumbersRule(),
             new QuerySideEffectsRule(),
-            new PreserveWholeObjectRule());
+            new PreserveWholeObjectRule(),
+            new OneTypePerFileRule(),
+            new AvoidUnnecessaryPartialTypesRule());
 }
