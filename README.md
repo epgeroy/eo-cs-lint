@@ -83,7 +83,39 @@ Compiler-native SARIF is also available:
 dotnet build /path/to/App.csproj -p:ErrorLog=eo.sarif,version=2.1
 ```
 
-## Configuration
+## Publishing to NuGet.org
+
+The existing `.github/workflows/ci.yml` supports manual publishing through
+[NuGet Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing).
+Configure a policy on NuGet.org with:
+
+- Repository owner: `epgeroy`
+- Repository: `eo-cs-lint`
+- Workflow file: `ci.yml` (filename only)
+- Environment: leave empty
+- Scope: push new packages and package versions, matching `ElegantObjects.*`
+
+Then open [GitHub Actions → dotnet](https://github.com/epgeroy/eo-cs-lint/actions/workflows/ci.yml),
+select **Run workflow** on `main`, and enter the NuGet.org username that owns the
+policy. Use the account's profile name, not its email address.
+
+The workflow restores, runs the tests, builds both packages, and uploads their
+artifacts. The publishing job exchanges GitHub's OIDC token for a short-lived
+NuGet key and pushes those exact packages. Push/PR events perform the normal build;
+the publish job runs on manual dispatch. API-key secrets are not needed for this flow.
+
+The version comes from `Directory.Build.props` (currently `0.2.0`). Increment it
+before publishing changed package contents. Reruns skip versions already uploaded,
+which also allows retrying after only one of the two packages was published.
+
+After NuGet validation and indexing complete, consumers can install with:
+
+```sh
+dotnet add MyApp.csproj package ElegantObjects.Analyzers --version 0.2.0
+dotnet tool install --global ElegantObjects.Cli --version 0.2.0
+```
+
+## Rule configuration
 
 Use normal Roslyn `.editorconfig` severity settings (`none`, `silent`, `suggestion`,
 `warning`, `error`). EO0001–EO0017 and EO0019 default to warning: this is a strict EO profile,
