@@ -1,0 +1,7 @@
+root = true
+
+[*.cs]
+# Focus this demonstration on the opt-in smell.
+dotnet_analyzer_diagnostic.category-ElegantObjects.severity = none
+dotnet_diagnostic.EO0018.severity = warning
+eo_feature_envy_min_members = 3

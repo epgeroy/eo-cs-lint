@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ElegantObjects.Analyzers/ElegantObjects.Analyzers.csproj" />
+    <Project Path="src/ElegantObjects.Cli/ElegantObjects.Cli.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ElegantObjects.Tests/ElegantObjects.Tests.csproj" />
+  </Folder>
+</Solution>

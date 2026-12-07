@@ -1,0 +1,14 @@
+root = true
+
+[*.cs]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+indent_style = space
+indent_size = 4
+dotnet_sort_system_directives_first = true
+
+[src/ElegantObjects.Analyzers/Rules/*.cs]
+# Rule callbacks are registered by ElegantObjectsAnalyzer, which configures both.
+dotnet_diagnostic.RS1025.severity = none
+dotnet_diagnostic.RS1026.severity = none

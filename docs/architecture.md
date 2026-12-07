@@ -1,0 +1,44 @@
+# Architecture
+
+```text
+IElegantObjectsRule + RuleDefinition
+                 |
+             RuleCatalog
+                 |
+       ElegantObjectsAnalyzer (Roslyn DiagnosticAnalyzer)
+            /                         \
+ IDE / compiler / NuGet       CLI: MSBuildWorkspace
+                                      |
+                               Feedback JSON / text
+```
+
+- **Analyzers** (`netstandard2.0`, Roslyn 5.0) contain all detection and guidance.
+  They have no filesystem/network dependencies, register concurrent callbacks, and
+  skip generated code centrally. Rule instances are immutable and shared safely.
+- **CLI** (`net10.0`) locates the installed SDK with `Microsoft.Build.Locator` before
+  loading MSBuild. It uses `Microsoft.CodeAnalysis.Workspaces.MSBuild`, rather than
+  manually parsing files without references. It reports compiler/workspace failures
+  separately from EO design findings.
+- **Feedback** is projected from Roslyn `Diagnostic.Properties`, not rebuilt by
+  a second set of CLI rules. Standard hosts also receive an actionable message and
+  `HelpLinkUri`. The `rules` command exposes the same catalog without compiling a project.
+- **Tests** compile snippets with Roslyn and verify diagnostics, scope boundaries,
+  metadata, and false positives. Integration tests invoke the CLI against a restored
+  real project/solution to check `.editorconfig`, suppression, and JSON failure behavior.
+
+## Extension policy
+
+Keep rule IDs stable; do not recycle them. Rule names use the Kotlin kebab-case names
+where applicable. Prefer conservative semantic detection for new smells and mark
+uncertain results as heuristic. Keep original examples short and label their scope
+in the rule docs. References should match the proposed refactoring; the relationship
+to Refactoring.Guru is explanatory, not a claim that it endorses the strict EO profile.
+
+The initial extension point is source-level registration in `RuleCatalog`.
+Third-party binary plugin loading and automatic code fixes are not part of this release.
+Refactorings involving ownership/API changes are emitted as manual suggestions.
+
+Roslyn analyzer authoring rules RS1025/RS1026 are disabled only for delegated rule
+files because the actual analyzer configures concurrency/generated-code behavior
+once. Release-tracking rule RS2008 is disabled for this initial unpublished package.
+Compiler warnings remain errors for the implementation.

@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Elegant Objects analysis feedback v1.0",
+  "type": "object",
+  "required": ["schemaVersion", "status", "exitCode", "summary", "diagnostics", "errors"],
+  "properties": {
+    "schemaVersion": { "const": "1.0" },
+    "status": { "enum": ["clean", "findings", "failed"] },
+    "exitCode": { "enum": [0, 1, 2] },
+    "summary": {
+      "type": "object",
+      "required": ["findings", "errors", "warnings"],
+      "properties": {
+        "findings": { "type": "integer", "minimum": 0 },
+        "errors": { "type": "integer", "minimum": 0 },
+        "warnings": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/finding" }
+    },
+    "errors": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "message", "project", "location"],
+        "properties": {
+          "code": { "type": "string" },
+          "message": { "type": "string" },
+          "project": { "type": ["string", "null"] },
+          "location": { "$ref": "#/$defs/location" }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "position": {
+      "type": "object",
+      "required": ["line", "column"],
+      "properties": {
+        "line": { "type": "integer", "minimum": 1 },
+        "column": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "location": {
+      "oneOf": [
+        { "type": "null" },
+        {
+          "type": "object",
+          "required": ["path", "start", "end", "offset", "length"],
+          "properties": {
+            "path": { "type": "string" },
+            "start": { "$ref": "#/$defs/position" },
+            "end": { "$ref": "#/$defs/position" },
+            "offset": { "type": "integer", "minimum": 0 },
+            "length": { "type": "integer", "minimum": 0 }
+          }
+        }
+      ]
+    },
+    "finding": {
+      "type": "object",
+      "required": ["project", "id", "rule", "severity", "message", "location", "evidence", "rationale", "suggestedAction", "helpUri", "confidence", "fixKind", "example"],
+      "properties": {
+        "project": { "type": "string" },
+        "id": { "type": "string", "pattern": "^EO[0-9]{4}$" },
+        "rule": { "type": "string", "minLength": 1 },
+        "severity": { "enum": ["info", "warning", "error"] },
+        "message": { "type": "string", "minLength": 1 },
+        "location": { "$ref": "#/$defs/location" },
+        "evidence": { "type": "string", "minLength": 1 },
+        "rationale": { "type": "string", "minLength": 1 },
+        "suggestedAction": { "type": "string", "minLength": 1 },
+        "helpUri": { "type": "string", "format": "uri" },
+        "confidence": { "enum": ["high", "heuristic"] },
+        "fixKind": { "const": "manual" },
+        "example": {
+          "type": "object",
+          "required": ["before", "after"],
+          "properties": {
+            "before": { "type": "string", "minLength": 1 },
+            "after": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    }
+  }
+}

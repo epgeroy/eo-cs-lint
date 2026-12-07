@@ -1,0 +1,9 @@
+**/bin/
+**/obj/
+artifacts/
+TestResults/
+.vs/
+.idea/
+
+# Local reference checkout; upstream is linked in README.md.
+eo-kt-lint/

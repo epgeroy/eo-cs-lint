@@ -1,0 +1,111 @@
+# C# rule semantics
+
+The Kotlin project is the behavioral starting point, not a textual translation.
+All EO findings are design guidance, rather than compiler correctness errors.
+Rules may overlap intentionally: an explicit mutable public property can violate
+getters, immutability, and private-state rules.
+
+## Types and state
+
+- Class-wide rules cover classes and record classes, not interfaces, structs, enums,
+  or compiler-generated top-level `Program`. Static classes are exempt from state,
+  sealing, and constructor rules, but their static methods still trigger EO0009.
+- EO0004/EO0006 count declared instance fields and properties across partial types.
+  Auto-property backing fields are not double-counted. Computed properties count as
+  properties, matching the source rules. Inherited members are not counted.
+- Class primary-constructor parameters used in an instance method or property body
+  count as state. Merely accepting or forwarding a parameter does not. Parameters
+  used only to initialize a declared field/property do not add a second state slot.
+  This is a syntax/semantic approximation of capture, not compiler layout analysis.
+- EO0012 checks declared fields/properties, not compiler-synthesized captured
+  primary-constructor fields. `readonly` is shallow: mutations to referenced
+  collections are outside this rule's scope. `init` is accepted.
+- EO0005 requires C# `sealed`; unlike Kotlin, C# classes are inheritable by default.
+  Abstract classes trigger the rule. Review inheritance and framework requirements
+  before applying the suggested redesign.
+- EO0007 counts declared ordinary public methods, including static methods and
+  overrides, but not constructors, operators, accessors, or synthesized record APIs.
+- EO0015 accepts one conventional constructor, one primary constructor, or an
+  implicit parameterless constructor. Additional explicit instance constructors
+  trigger it. Static constructors and synthesized record copy constructors do not.
+
+## Members and expressions
+
+- EO0001 matches `Get` followed by an uppercase character with zero parameters.
+  Method overrides and explicit interface implementations are exempt.
+  Explicit getter bodies and expression-bodied properties trigger it; automatic
+  getters do not. Explicit accessors are checked even on overrides.
+- EO0002 requires a public constant in an entirely public containing-type chain;
+  an internal/private containing type prevents effective public exposure.
+- EO0003 matches `Set` followed by an uppercase character and explicit `set`
+  accessor bodies. Overrides/explicit interface method implementations are exempt.
+  Auto-setters are handled by EO0012; `init` does not trigger EO0003.
+- EO0008 checks the outer method/local-function return type (`T?` or `Nullable<T>`),
+  not properties, nullable generic arguments (`Task<T?>`, `List<T?>`), inferred
+  lambda returns, or nullable flow analysis.
+- EO0009 includes explicit `Main`, extension methods, and static interface methods.
+  Framework-required cases should use scoped configuration or justified suppression.
+  Local functions, operators, accessors, and synthesized methods are excluded.
+- EO0011 checks `is` type tests, declaration/type patterns (including switch
+  patterns), typed recursive patterns, `as`, explicit reference downcasts, and
+  unboxing. Null/constant/property-only patterns, numeric conversions, upcasts,
+  `typeof`, and reflection APIs are outside its scope.
+- EO0013 includes public properties even with private setters; overridden properties
+  and explicit interface properties are exempt. Static state is excluded.
+- EO0014 checks ordinary class methods, including implicit-private methods;
+  overrides and explicit interface implementations are exempt. Its recommendation
+  is to extract a responsibility, not make private implementation details public.
+- Implicit interface implementations retain their ordinary checks; they may need
+  a justified exception in a strict EO profile.
+
+## Tests and reasons
+
+Framework attributes are resolved semantically (aliases and derived attributes
+work). Recognized test attributes:
+
+- xUnit: `Fact`, `Theory`
+- NUnit: `Test`, `TestCase`, `TestCaseSource`, `Theory`
+- MSTest: `TestMethod`, `DataTestMethod`
+
+EO0010 checks `try` with `catch` inside these methods, excluding nested local
+functions/lambdas; `try/finally` is allowed.
+
+EO0017 recognizes calls on xUnit/NUnit/MSTest assertion classes, Shouldly `Should*`
+methods, and FluentAssertions namespace calls other than `Should`/`Because`.
+It deliberately does not infer assertions inside helpers, local functions, or
+lambdas. Invoking `Assert.Throws(...)` itself is an assertion. This is a direct-call
+heuristic: it does not prove reachability, execution, or that async assertions are
+awaited. Use justified suppression for framework extensions/custom assertion helpers.
+
+EO0016 requires non-blank compile-time strings for:
+
+- `SuppressMessage` / `UnconditionalSuppressMessage`: `Justification`
+- xUnit `Fact` / `Theory`: `Skip`, when provided
+- NUnit `Ignore`: constructor reason; `Test` / `TestCase` / `TestCaseSource`: `Ignore`
+- MSTest `Ignore`: constructor reason
+
+Conditional skip semantics and additional test frameworks can be added as rules evolve.
+
+## EO0018: Feature Envy
+
+Disabled by default. Enable via `dotnet_diagnostic.EO0018.severity = warning`.
+
+For each ordinary method body:
+
+1. Use Roslyn operations to collect distinct field/property reads, excluding static
+   accesses, simple assignment targets, `nameof`, nested local functions/lambdas,
+   and recognized test methods.
+2. Group collaborator reads by receiver symbol, so `first.Price` and `second.Quantity`
+   are not combined simply because both receivers have the same type.
+3. Accept identifiable parameters, locals, and direct fields/properties of `this`,
+   where the accessed member's declaring type is source-defined and differs from
+   the current type. Metadata-only library types are excluded.
+4. Report the strongest candidate when it has at least `eo_feature_envy_min_members`
+   distinct members (default 3) and more than the method's distinct reads on `this`.
+5. Include receiver name, member names, counts, and `confidence: "heuristic"`.
+
+Alias/data-flow tracking, indirect receivers, helper calls, and interprocedural
+analysis are outside this initial implementation. Repeated reads of one member
+count once. The suggestion is Move Method or Extract Method, following
+[Refactoring.Guru](https://refactoring.guru/smells/feature-envy). Deliberate Strategy
+or Visitor separation may be justified; this heuristic cannot decide design intent.
