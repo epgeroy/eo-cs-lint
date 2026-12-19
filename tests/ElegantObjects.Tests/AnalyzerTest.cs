@@ -26,7 +26,8 @@ internal static class AnalyzerTest
         """;
 
     internal static async Task<ImmutableArray<Diagnostic>> Run(string code, string? enable = null,
-        Dictionary<string, string>? options = null, string path = "Example.cs", string? secondFile = null)
+        Dictionary<string, string>? options = null, string path = "Example.cs", string? secondFile = null,
+        MetadataReference? reference = null)
     {
         var trees = new List<SyntaxTree>
         {
@@ -40,6 +41,8 @@ internal static class AnalyzerTest
             compilationOptions = compilationOptions.WithSpecificDiagnosticOptions(
                 new Dictionary<string, ReportDiagnostic> { [enable] = ReportDiagnostic.Warn });
         var compilation = CSharpCompilation.Create("Example", trees, References, compilationOptions);
+        if (reference != null)
+            compilation = compilation.AddReferences(reference);
         Assert.Empty(compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
         var analyzerOptions = new AnalyzerOptions(ImmutableArray<AdditionalText>.Empty, new OptionsProvider(options ?? []));
         var diagnostics = await compilation.WithAnalyzers(
