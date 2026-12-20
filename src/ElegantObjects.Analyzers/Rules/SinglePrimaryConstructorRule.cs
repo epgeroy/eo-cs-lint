@@ -11,7 +11,7 @@ public sealed class SinglePrimaryConstructorRule : IElegantObjectsRule
         "Consolidate initialization in one instance constructor (a C# primary constructor or a conventional constructor).",
         "https://www.elegantobjects.org/",
         "Price() : this(0) { } Price(decimal value) { this.value = value; }",
-        "Price(decimal value) { this.value = value; }");
+        "Price(decimal value) { this.value = value; }", category: "philosophical");
 
     public void Initialize(AnalysisContext context) => context.RegisterSymbolAction(c =>
     {
@@ -20,6 +20,6 @@ public sealed class SinglePrimaryConstructorRule : IElegantObjectsRule
             return;
         var count = type.InstanceConstructors.Count(ctor => !ctor.IsImplicitlyDeclared);
         if (count > 1)
-            c.ReportDiagnostic(Definition.Report(RuleHelpers.Location(type), $"Class '{type.Name}' declares {count} instance constructors; the limit is 1."));
+            c.ReportDiagnostic(Definition.Preference(c.Options, RuleHelpers.Location(type), $"Class '{type.Name}' declares {count} instance constructors; the limit is 1."));
     }, SymbolKind.NamedType);
 }

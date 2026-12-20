@@ -9,7 +9,11 @@ IElegantObjectsRule + RuleDefinition
             /                         \
  IDE / compiler / NuGet       CLI: MSBuildWorkspace
                                       |
-                               Feedback JSON / text
+                       Scope resolution and compilation
+                                      |
+                       Semantic identity / API evidence
+                                      |
+                    Session comparison / plans / export
 ```
 
 - **Analyzers** (`netstandard2.0`, Roslyn 5.0) contain all detection and guidance.
@@ -22,7 +26,16 @@ IElegantObjectsRule + RuleDefinition
 - **Feedback** is projected from Roslyn `Diagnostic.Properties`, not rebuilt by
   a second set of CLI rules. Standard hosts also receive an actionable message and
   `HelpLinkUri`. The `rules` command exposes the same catalog without compiling a project.
-- **Catalog smells** add opt-in per-method/type and per-compilation analyses.
+- **Scoped analysis** uses `ScopeResolver` to discover workspaces and select
+  projects. `LintRunner` retains whole-compilation evidence until reporting.
+  `Session` stores snapshots; `Comparisons` matches occurrences across passes.
+  `Output` projects full reports to grouped, text and SARIF views. See
+  [scoped analysis](scoped-analysis.md).
+- **Profiles** read file-scoped analyzer options in `AnalysisProfile`. `StatePolicy`
+  shares symbol-based contract, behavior and mutability evidence. The diagnostic's
+  `category` property describes the design concern; the Roslyn descriptor category
+  remains `ElegantObjects` for existing severity configurations.
+- **Catalog smells** add per-method/type and per-compilation analyses.
   Cross-file matches carry `Diagnostic.AdditionalLocations`, projected into JSON
   `relatedLocations`. See [detection boundaries](catalog-smells.md).
 - **History analysis** is an optional, bounded, read-only Git pass in the CLI.
@@ -40,6 +53,11 @@ where applicable. Prefer conservative semantic detection for new smells and mark
 uncertain results as heuristic. Keep original examples short and label their scope
 in the rule docs. References should match the proposed refactoring; the relationship
 to Refactoring.Guru is explanatory, not a claim that it endorses the strict EO profile.
+
+Each recommendation should identify the cost in the observed code and explain
+how a change improves encapsulation, reduces coupling or consolidates behavior.
+Test both a superficial rewrite and a meaningful improvement. For example, a
+getter renamed to a noun still returns the same state; a domain decision does not.
 
 The initial extension point is source-level registration in `RuleCatalog`.
 Third-party binary plugin loading and automatic code fixes are not part of this release.

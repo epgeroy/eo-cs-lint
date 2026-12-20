@@ -177,8 +177,44 @@ public sealed class CliIntegrationTests
             var catalog = await CliAsync(directory, "rules");
             Assert.Equal(0, catalog.ExitCode);
             using (var document = JsonDocument.Parse(catalog.Output))
-                Assert.Equal(52, document.RootElement.GetProperty("rules").GetArrayLength());
+                Assert.Equal(53, document.RootElement.GetProperty("rules").GetArrayLength());
 
+            var configurationPath = Path.Combine(directory, ".editorconfig");
+            await File.WriteAllTextAsync(configurationPath, """
+                root = true
+                [*.cs]
+                eo_profile = pragmatic
+                [Strict.cs]
+                eo_profile = strict
+                [Override.cs]
+                dotnet_diagnostic.EO0005.severity = warning
+                """);
+            await File.WriteAllTextAsync(source, "public record Reply(string Text);");
+            var review = await CliAsync(directory, project);
+            Assert.True(review.ExitCode == 0, review.Output + review.Error);
+            using (var document = JsonDocument.Parse(review.Output))
+            {
+                var finding = Assert.Single(document.RootElement.GetProperty("diagnostics").EnumerateArray());
+                Assert.Equal("EO0005", finding.GetProperty("id").GetString());
+                Assert.Equal("info", finding.GetProperty("severity").GetString());
+                Assert.Equal("philosophical", finding.GetProperty("category").GetString());
+            }
+            var strict = Path.Combine(directory, "Strict.cs");
+            var overridden = Path.Combine(directory, "Override.cs");
+            await File.WriteAllTextAsync(strict, "public sealed record Strict(string Text);");
+            await File.WriteAllTextAsync(overridden, "public record Override(string Text);");
+            var mixed = await CliAsync(directory, project);
+            Assert.True(mixed.ExitCode == 1, mixed.Output + mixed.Error);
+            using (var document = JsonDocument.Parse(mixed.Output))
+            {
+                var findings = document.RootElement.GetProperty("diagnostics").EnumerateArray().ToArray();
+                Assert.Equal(3, findings.Length);
+                Assert.Single(findings, d => d.GetProperty("id").GetString() == "EO0013");
+                Assert.Single(findings, d => d.GetProperty("id").GetString() == "EO0005"
+                    && d.GetProperty("severity").GetString() == "warning");
+            }
+            File.Delete(strict);
+            File.Delete(overridden);
             const string conditionsConfig = """
                 root = true
                 [*.cs]
@@ -187,7 +223,6 @@ public sealed class CliIntegrationTests
                 """;
             await File.WriteAllTextAsync(source,
                 "class C { public bool Valid(bool allowed, int length, int age) => allowed && length > 1 || age > 10; }");
-            var configurationPath = Path.Combine(directory, ".editorconfig");
             await File.WriteAllTextAsync(configurationPath, conditionsConfig + "\neo_named_predicates_min_conditions = 4\n");
             Assert.Equal(0, (await CliAsync(directory, project)).ExitCode);
             await File.WriteAllTextAsync(configurationPath, conditionsConfig + "\neo_named_predicates_min_conditions = 3\n");
@@ -261,6 +296,122 @@ public sealed class CliIntegrationTests
         finally
         {
             Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task Session_tracks_moves_outside_regressions_api_and_incomplete_passes()
+    {
+        var directory = Directory.CreateTempSubdirectory("eo-session-");
+        try
+        {
+            var root = directory.FullName;
+            var source = directory.CreateSubdirectory("src").FullName;
+            await File.WriteAllTextAsync(Path.Combine(root, "Sample.csproj"), """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                </Project>
+                """);
+            var first = Path.Combine(source, "First.cs");
+            var outside = Path.Combine(root, "Outside.cs");
+            const string record = "public sealed record Second(string Name);";
+            await File.WriteAllTextAsync(first, "public sealed record First(int Count);\n" + record);
+            await File.WriteAllTextAsync(outside, "internal sealed record Outside(First Value);");
+            async Task<JsonElement> Run(int exit, params string[] args)
+            {
+                var result = await CliAsync(root, args);
+                Assert.True(result.ExitCode == exit, result.Output + result.Error);
+                using var document = JsonDocument.Parse(result.Output);
+                return document.RootElement.Clone();
+            }
+            var baseline = await Run(1, "src", "--restore", "--session", "sample", "--format", "agent");
+            Assert.True(baseline.GetProperty("complete").GetBoolean());
+            Assert.Equal(2, baseline.GetProperty("coverage").GetProperty("compiledFiles").GetInt32());
+            Assert.Equal(1, baseline.GetProperty("coverage").GetProperty("files").GetInt32());
+            Assert.Equal(3, baseline.GetProperty("summary").GetProperty("warnings").GetInt32());
+            Assert.Equal(2, baseline.GetProperty("groups").GetArrayLength());
+            var check = await Run(1, "verify", "--session", "sample", "--incremental", "--preserve-public-api");
+            Assert.True(check.GetProperty("coverage").GetProperty("targets")[0].GetProperty("reused").GetBoolean());
+            Assert.Equal("no-breaking-change-detected", check.GetProperty("apiCompatibility").GetString());
+            var count = check.GetProperty("diagnostics").EnumerateArray().Single(f => f.GetProperty("symbol").GetString() == "First.Count");
+            Assert.Equal("Outside", Assert.Single(count.GetProperty("compatibility").GetProperty("knownTypeConsumers").EnumerateArray()).GetString());
+            await File.WriteAllTextAsync(first, "public sealed record First(int Count);");
+            await File.WriteAllTextAsync(Path.Combine(source, "Second.cs"), record);
+            await File.WriteAllTextAsync(outside, "internal sealed record Outside(First Value, int Extra);");
+            var moved = await Run(1, "verify", "--session", "sample", "--incremental");
+            Assert.False(moved.GetProperty("coverage").GetProperty("targets")[0].GetProperty("reused").GetBoolean());
+            var comparison = moved.GetProperty("comparison");
+            Assert.Equal(1, comparison.GetProperty("resolved").GetInt32());
+            Assert.Equal(1, comparison.GetProperty("moved").GetInt32());
+            Assert.Equal(0, comparison.GetProperty("introduced").GetInt32());
+            Assert.Equal(1, comparison.GetProperty("outOfScopeRegressions").GetInt32());
+            var plan = await Run(1, "plan", "--session", "sample");
+            Assert.Equal(2, plan.GetProperty("units").GetArrayLength());
+            Assert.Empty((await Run(1, "show", "--session", "sample", "--introduced")).GetProperty("diagnostics").EnumerateArray());
+            await File.WriteAllTextAsync(first, "public sealed record First(string Text);");
+            var broken = await Run(2, "verify", "--session", "sample", "--preserve-public-api");
+            Assert.Equal("breaking-change-detected", broken.GetProperty("apiCompatibility").GetString());
+            await File.WriteAllTextAsync(first, "public sealed class First(int count) { public int Count() => count; }");
+            var rewrite = await Run(1, "verify", "--session", "sample");
+            Assert.Single(rewrite.GetProperty("comparison").GetProperty("potentiallyDisplaced").EnumerateArray());
+            await File.WriteAllTextAsync(outside, "class Broken : Unknown {}");
+            var incomplete = await Run(2, "verify", "--session", "sample");
+            Assert.False(incomplete.GetProperty("complete").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, incomplete.GetProperty("comparison").ValueKind);
+            var progress = await Run(2, "progress", "--session", "sample");
+            Assert.Equal("incomplete", progress.GetProperty("progress").GetString());
+            await File.WriteAllTextAsync(outside, "internal sealed record Outside(int Value);");
+            await File.WriteAllTextAsync(Path.Combine(root, ".editorconfig"), "root = true\n[*.cs]\neo_profile = pragmatic");
+            var changed = await Run(2, "verify", "--session", "sample");
+            Assert.Equal("incompatible-baseline", changed.GetProperty("errors")[0].GetProperty("code").GetString());
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+    }
+
+    [Fact]
+    public async Task Scopes_use_compile_membership_and_include_related_sites_without_duplicates()
+    {
+        var directory = Directory.CreateTempSubdirectory("eo-scope-");
+        try
+        {
+            var root = directory.FullName;
+            var library = directory.CreateSubdirectory("Library");
+            await File.WriteAllTextAsync(Path.Combine(library.FullName, "App.csproj"), """
+                <Project Sdk="Microsoft.NET.Sdk">
+                  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+                  <ItemGroup Condition="'$(Shared)' == 'yes'">
+                    <Compile Include="../Linked.cs" Link="Linked.cs" />
+                  </ItemGroup>
+                </Project>
+                """);
+            await File.WriteAllTextAsync(Path.Combine(root, "Linked.cs"), """
+                namespace Library;
+                public sealed record A(int Value);
+                public sealed record B(string Name);
+                """);
+            var result = await CliAsync(root, "Linked.cs:2-2", "--workspace", "Library/App.csproj", "--property", "Shared=yes",
+                "--restore", "--framework", "net10.0", "--format", "agent");
+            Assert.True(result.ExitCode == 1, result.Output + result.Error);
+            using var ranged = JsonDocument.Parse(result.Output);
+            Assert.Equal(2, ranged.RootElement.GetProperty("summary").GetProperty("warnings").GetInt32());
+            var symbol = await CliAsync(root, "--symbol", "Library.B.Name", "--workspace", "Library/App.csproj",
+                "--property", "Shared=yes", "--format", "sarif");
+            Assert.True(symbol.ExitCode == 1, symbol.Output + symbol.Error);
+            using var sarif = JsonDocument.Parse(symbol.Output);
+            Assert.Equal("EO0013", Assert.Single(sarif.RootElement.GetProperty("runs")[0].GetProperty("results").EnumerateArray())
+                .GetProperty("ruleId").GetString());
+            var excluded = await CliAsync(root, "Linked.cs", "--workspace", "Library/App.csproj");
+            Assert.Equal(2, excluded.ExitCode);
+            using var failure = JsonDocument.Parse(excluded.Output);
+            Assert.Contains(failure.RootElement.GetProperty("errors").EnumerateArray(),
+                error => error.GetProperty("code").GetString() == "uncompiled-scope");
+        }
+        finally
+        {
+            directory.Delete(true);
         }
     }
 

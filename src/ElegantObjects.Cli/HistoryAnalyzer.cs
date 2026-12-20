@@ -144,7 +144,7 @@ public static class HistoryAnalyzer
         findings.Add(Feedback.FromDiagnostic(anchor.Project, diagnostic) with { Severity = severity });
     }
 
-    private static async Task<string> Git(string directory, CancellationToken cancellationToken, params string[] arguments)
+    internal static async Task<string> Git(string directory, CancellationToken cancellationToken, params string[] arguments)
     {
         var start = new ProcessStartInfo("git")
         {

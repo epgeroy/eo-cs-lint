@@ -9,14 +9,14 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace ElegantObjects.Analyzers.Rules;
 
-/// <summary>Catalog smells are opt-in review candidates, with explicit measured evidence.</summary>
+/// <summary>Catalog smells are review candidates, with explicit measured evidence.</summary>
 public abstract class SmellRule : IElegantObjectsRule
 {
     protected SmellRule(string id, string name, string title, string rationale, string action,
-        string reference, string before, string after)
+        string reference, string before, string after, bool enabledByDefault = false, string category = "structural")
     {
         Definition = new RuleDefinition(id, name, title, rationale, action,
-            "https://refactoring.guru/" + reference, before, after, enabledByDefault: false);
+            "https://refactoring.guru/" + reference, before, after, enabledByDefault, category: category);
     }
 
     public RuleDefinition Definition { get; }
@@ -27,25 +27,27 @@ internal static class SmellFacts
 {
     // Avoid compilation-wide indexes when an opt-in rule is disabled everywhere.
     internal static bool Active(Compilation compilation, AnalyzerOptions analyzerOptions, RuleDefinition definition) =>
-        compilation.SyntaxTrees.Any(tree =>
-        {
-            var provider = compilation.Options.SyntaxTreeOptionsProvider;
-            if (provider != null
-                && (provider.TryGetDiagnosticValue(tree, definition.Descriptor.Id, default, out var effective)
-                    || provider.TryGetGlobalDiagnosticValue(definition.Descriptor.Id, default, out effective))
-                && effective != ReportDiagnostic.Default)
-                return effective != ReportDiagnostic.Suppress;
-            var options = analyzerOptions.AnalyzerConfigOptionsProvider.GetOptions(tree);
-            if (options.TryGetValue("dotnet_diagnostic." + definition.Descriptor.Id + ".severity", out var configured))
-                return configured != "none";
-            if (compilation.Options.SpecificDiagnosticOptions.TryGetValue(definition.Descriptor.Id, out var severity)
-                && severity != ReportDiagnostic.Default)
-                return severity != ReportDiagnostic.Suppress;
-            if (options.TryGetValue("dotnet_analyzer_diagnostic.category-ElegantObjects.severity", out configured)
-                || options.TryGetValue("dotnet_analyzer_diagnostic.severity", out configured))
-                return configured != "none";
-            return definition.Descriptor.IsEnabledByDefault;
-        });
+        compilation.SyntaxTrees.Any(tree => Active(compilation, analyzerOptions, definition, tree));
+
+    internal static bool Active(Compilation compilation, AnalyzerOptions analyzerOptions, RuleDefinition definition, SyntaxTree tree)
+    {
+        var provider = compilation.Options.SyntaxTreeOptionsProvider;
+        if (provider != null
+            && (provider.TryGetDiagnosticValue(tree, definition.Descriptor.Id, default, out var effective)
+                || provider.TryGetGlobalDiagnosticValue(definition.Descriptor.Id, default, out effective))
+            && effective != ReportDiagnostic.Default)
+            return effective != ReportDiagnostic.Suppress;
+        var options = analyzerOptions.AnalyzerConfigOptionsProvider.GetOptions(tree);
+        if (options.TryGetValue("dotnet_diagnostic." + definition.Descriptor.Id + ".severity", out var configured))
+            return configured != "none";
+        if (compilation.Options.SpecificDiagnosticOptions.TryGetValue(definition.Descriptor.Id, out var severity)
+            && severity != ReportDiagnostic.Default)
+            return severity != ReportDiagnostic.Suppress;
+        if (options.TryGetValue("dotnet_analyzer_diagnostic.category-ElegantObjects.severity", out configured)
+            || options.TryGetValue("dotnet_analyzer_diagnostic.severity", out configured))
+            return configured != "none";
+        return definition.Descriptor.IsEnabledByDefault;
+    }
 
     internal static IEnumerable<SyntaxNode> Nodes(SyntaxNode node) =>
         node.DescendantNodes(child => child is not AnonymousFunctionExpressionSyntax

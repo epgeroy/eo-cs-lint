@@ -5,7 +5,7 @@ The [Refactoring.Guru catalog](https://refactoring.guru/refactoring/catalog) lis
 plus the refactoring-derived candidates discussed below. Detection is intentionally
 bounded: a match is evidence for a design review, not proof of inappropriate design.
 
-EO0020–EO0050 are disabled by default. Enable source rules with
+EO0020–EO0050 except EO0023 are disabled by default. Enable source rules with
 `dotnet_diagnostic.EO0020.severity = warning` (substitute the desired ID), or use
 [`config/catalog-review.editorconfig`](../config/catalog-review.editorconfig).
 Thresholds use positive integers; invalid/zero/negative values fall back to defaults.
@@ -27,7 +27,7 @@ Existing EO0001–EO0019 behavior is documented in [rules.md](rules.md).
 | EO0030 | Parallel Inheritance Hierarchies | Two source base classes each have at least three direct subclasses with identical prefix sets and base-name suffixes, e.g. `PdfDocument` / `PdfRenderer`. A naming-based structural heuristic, not proof they must evolve together. |
 | EO0032 | Comments | Detects a single line/block comment whose contents parse as executable C# statements. XML docs and TODO-prefixed comments are excluded. Purposeful examples can be suppressed. General comment quality requires contextual judgment. |
 | EO0033 | Duplicate Code | Token-identical method bodies, ignoring trivia, containing at least `eo_duplicate_min_statements` (5) statements. One finding per group, including other method locations. Does not normalize renamed identifiers or claim identical symbol bindings. |
-| EO0034 | Data Class | A non-record, non-static class exposes at least two public instance state members and declares no ordinary instance methods. Intentional DTOs/serialization models may need configuration. |
+| EO0034 | Data Class | A data container exposes at least two public stored members without ordinary instance behavior. Includes mutable records. Exempts value objects and, in pragmatic mode, immutable contracts and required framework members. |
 | EO0035 | Dead Code | An unattributed private ordinary method has no resolved name/method-group references in analyzed source. Excludes entry points, partial methods, overrides, and interface contracts. `nameof` references count. Reflection/dynamic/generated callers require review. Complements or overlaps IDE0051; does not duplicate compiler unreachable-code checks. |
 | EO0036 | Lazy Class | A concrete, non-record class with no state, explicit constructor, attributes, interfaces, or non-object base has zero or one empty/literal-returning ordinary method. Stateful value objects are excluded. Marker classes can be deliberate. |
 | EO0037 | Speculative Generality | An internal/private interface or abstract non-static class has no derived/implementing type in analyzed source. External friend assemblies, generated implementations, proxies, and future intentions are outside this analysis. |
@@ -50,7 +50,8 @@ Existing EO0001–EO0019 behavior is documented in [rules.md](rules.md).
 | EO0047 | Variables serving multiple purposes | An object/dynamic local is initialized/assigned values of at least two distinct non-null static types. Suggests separate meanings but permits intentional heterogeneous processing through suppression. Does not infer changing meanings for same-typed locals. |
 | EO0048 | Magic numbers | Numeric literals other than 0, 1, -1 embedded in executable expressions. Direct named initializers, parameter defaults, attributes, and enum members are excluded. Numeric values inside initializer calculations are still checked. |
 | EO0049 | Queries that mutate state | Non-void methods with Get/Find/Is/Has/Contains/Calculate/Count-shaped names directly assign/increment instance or own static state. Nested local functions/lambdas are excluded. Collection mutations and indirect effects are not inferred; deliberate caching may be justified. |
-| EO0050 | Preserve Whole Object | A call to a source-defined method passes at least `eo_whole_object_min_members` (3) distinct fields/properties from the same identifiable local/parameter/this-member receiver. No alias analysis, constructor-call analysis, or recommendations to change external library contracts. |
+| EO0050 | Preserve Whole Object | A call to a source-defined method passes at least `eo_whole_object_min_members` (3) distinct fields/properties from the same identifiable local/parameter/this-member receiver. Follows simple locals and synthesized record deconstruction as in EO0018. No constructor-call analysis or recommendations to change external library contracts. |
+| EO0053 | Repeated Domain Decision | Enabled by default. Repeated comparisons of the same foreign member in distinct consumer methods; see [decision matching](rules.md#eo0053-repeated-domain-decisions). |
 
 ## Git-history detectors
 

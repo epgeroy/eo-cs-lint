@@ -12,13 +12,21 @@ An analysis response contains:
 - `summary`: finding, error, and warning counts
 - `diagnostics`: EO findings, deterministically sorted
 - `errors`: invocation/workspace/compiler/analyzer failures
+- `complete`, `coverage`: completion and the workspace, reporting scope, files
+  and project/framework targets evaluated. Coverage may be null on failure.
+- `session`, `pass`, `recordedAt`, `comparison`, `apiCompatibility`: optional
+  [iterative analysis](scoped-analysis.md) metadata. Pass zero is the baseline.
 
 Each finding includes:
 
 | Field | Meaning |
 |---|---|
 | `project` | Project file path, useful for shared files and multiple targets |
+| `framework`, `symbol`, `containingType` | Target and Roslyn semantic context when available |
+| `fingerprint`, `state`, `locationChanged` | Versioned occurrence identity and comparison evidence |
+| `visibility`, `contractRisk`, `compatibility` | Accessibility, manual review hints and limited consumer evidence |
 | `id`, `rule` | Stable Roslyn ID and kebab-case name |
+| `category` | `structural` (observable structure), `behavioral` (responsibility or decision), or `philosophical` (design preference) |
 | `severity` | `info`, `warning`, or `error`; hidden/suppressed results are omitted |
 | `message` | Human-readable evidence + suggested action + reference |
 | `location` | Physical path, 1-based start/end line and column, UTF-16 offset/length |
@@ -26,7 +34,7 @@ Each finding includes:
 | `rationale` | Why the design rule exists |
 | `suggestedAction` | Concrete next refactoring step and important tradeoffs |
 | `helpUri` | Refactoring.Guru or Elegant Objects reference |
-| `confidence` | `high` for a rule match, `heuristic` for Feature Envy |
+| `confidence` | `high` for a direct match, `heuristic` for review candidates such as Feature Envy or repeated domain decisions |
 | `fixKind` | `manual` (no automatic edit is supplied) |
 | `example` | Original illustrative C# `before` and `after` snippets |
 | `analysisKind` | `source` for Roslyn checks, `history` for optional Git analysis |
@@ -51,7 +59,7 @@ For agent loops:
 5. Build, test, and rerun. Use justified suppressions for deliberate exceptions.
 
 Roslyn diagnostic properties preserve the same guidance as string-valued fields:
-`ruleName`, `evidence`, `rationale`, `suggestedAction`, `helpUri`, `exampleBefore`,
+`ruleName`, `category`, `evidence`, `rationale`, `suggestedAction`, `helpUri`, `exampleBefore`,
 `exampleAfter`, `confidence`, `analysisKind`, and `fixKind`. Related spans use
 Roslyn `Diagnostic.AdditionalLocations`. This allows other Roslyn hosts to expose
 agent-friendly feedback without using this CLI.

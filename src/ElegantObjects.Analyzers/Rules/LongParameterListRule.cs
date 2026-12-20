@@ -7,7 +7,7 @@ public sealed class LongParameterListRule() : SmellRule("EO0023", "long-paramete
     "Long parameter lists can conceal recurring data groups and multiple responsibilities.",
     "Consider Introduce Parameter Object or Preserve Whole Object for a cohesive group; do not combine unrelated parameters merely to satisfy a count.",
     "smells/long-parameter-list", "void Ship(string street, string city, string zip, string country, string name) { }",
-    "void Ship(Address destination, Recipient recipient) { }")
+    "void Ship(Address destination, Recipient recipient) { }", enabledByDefault: true)
 {
     public override void Initialize(AnalysisContext context) => context.RegisterSymbolAction(c =>
     {

@@ -12,12 +12,12 @@ namespace ElegantObjects.Analyzers.Rules;
 public sealed class FeatureEnvyRule : IElegantObjectsRule
 {
     public RuleDefinition Definition { get; } = new("EO0018", "feature-envy", "Keep behavior close to its data",
-        "Reading more distinct data members from one collaborator than from this object can indicate misplaced behavior.",
+        "A calculation or decision built around another object's data can force consumers to change when its representation changes.",
         "Consider Move Method to the named collaborator, or Extract Method for the envious fragment. Keep deliberate Strategy/Visitor separation when it serves the design.",
         "https://refactoring.guru/smells/feature-envy",
         "decimal Total(Order order) => order.UnitPrice * order.Quantity * (1 - order.Discount);",
         "// In Order:\npublic decimal Total() => unitPrice * quantity * (1 - discount);\n// Caller:\norder.Total();",
-        enabledByDefault: false);
+        enabledByDefault: false, category: "behavioral");
 
     public void Initialize(AnalysisContext context) => context.RegisterSyntaxNodeAction(c =>
     {
@@ -40,7 +40,7 @@ public sealed class FeatureEnvyRule : IElegantObjectsRule
         {
             var names = string.Join(", ", candidate.Value.Select(member => member.Name).OrderBy(name => name, System.StringComparer.Ordinal));
             c.ReportDiagnostic(Definition.Report(method.Identifier.GetLocation(),
-                $"Method '{symbol.Name}' reads {candidate.Value.Count} distinct data members from '{candidate.Key.Name}' ({names}) and {reads.Own.Count} from this object.",
+                $"Method '{symbol.Name}' uses {candidate.Value.Count} distinct data members in decisions or calculations from '{candidate.Key.Name}' ({names}) and {reads.Own.Count} from this object.",
                 "heuristic"));
         }
     }, SyntaxKind.MethodDeclaration);
@@ -53,6 +53,12 @@ public sealed class FeatureEnvyRule : IElegantObjectsRule
         public override void VisitLocalFunction(ILocalFunctionOperation operation) { }
         public override void VisitAnonymousFunction(IAnonymousFunctionOperation operation) { }
         public override void VisitNameOf(INameOfOperation operation) { }
+
+        public override void VisitLocalReference(ILocalReferenceOperation operation)
+        {
+            if (!operation.IsDeclaration)
+                ForeignRead(operation);
+        }
 
         public override void VisitFieldReference(IFieldReferenceOperation operation)
         {
@@ -78,24 +84,36 @@ public sealed class FeatureEnvyRule : IElegantObjectsRule
                 Own.Add(member);
                 return;
             }
-            // Only directly identifiable receivers of source-defined types are candidates.
+            ForeignRead(operation);
+        }
+
+        private void ForeignRead(IOperation operation)
+        {
+            if (!UsedInBehavior(operation) || ValueOrigins.Member(operation) is not { } origin)
+                return;
+            var (receiver, member) = origin;
+            // Only identifiable receivers of source-defined types are candidates.
             // This avoids conflating two parameters of the same type or flagging string.Length.
             if (member.ContainingType == null || !member.ContainingType.Locations.Any(location => location.IsInSource)
                 || SymbolEqualityComparer.Default.Equals(member.ContainingType, owner))
                 return;
-            ISymbol? receiver = instance switch
-            {
-                IParameterReferenceOperation parameter => parameter.Parameter,
-                ILocalReferenceOperation local => local.Local,
-                IFieldReferenceOperation { Instance: IInstanceReferenceOperation } field => field.Field,
-                IPropertyReferenceOperation { Instance: IInstanceReferenceOperation } property => property.Property,
-                _ => null,
-            };
-            if (receiver == null)
-                return;
             if (!Foreign.TryGetValue(receiver, out var members))
                 Foreign[receiver] = members = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
             members.Add(member);
+        }
+
+        private static bool UsedInBehavior(IOperation operation)
+        {
+            while (operation.Parent is IConversionOperation or IParenthesizedOperation)
+                operation = operation.Parent;
+            return operation.Parent switch
+            {
+                IBinaryOperation binary => binary.Type?.SpecialType != SpecialType.System_String,
+                IUnaryOperation or IIsPatternOperation or ISwitchOperation or ISwitchExpressionOperation => true,
+                IConditionalOperation conditional => conditional.Condition == operation,
+                IWhileLoopOperation loop => loop.Condition == operation,
+                _ => false,
+            };
         }
     }
 }

@@ -56,5 +56,6 @@ public static class RuleCatalog
             new QuerySideEffectsRule(),
             new PreserveWholeObjectRule(),
             new OneTypePerFileRule(),
-            new AvoidUnnecessaryPartialTypesRule());
+            new AvoidUnnecessaryPartialTypesRule(),
+            new RepeatedDomainDecisionRule());
 }

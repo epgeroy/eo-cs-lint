@@ -5,9 +5,26 @@ All EO findings are design guidance, rather than compiler correctness errors.
 Rules may overlap intentionally: an explicit mutable public property can violate
 getters, immutability, and private-state rules.
 
+## Profiles and severity
+
+`eo_profile = strict` is the default. `eo_profile = pragmatic` changes the
+defaults of `eo_allow_immutable_data_contracts`, `eo_allow_enum_constants` and
+`eo_allow_named_factories` from `false` to `true`. Each flag can be overridden
+per file. `eo_detect_trivial_getters` and `eo_detect_repeated_domain_decisions`
+default to `true` in both profiles.
+
+Structural findings describe observable design costs. Behavioral findings point
+to possible misplaced responsibility. Both default to warning when enabled.
+Philosophical preferences (EO0004, EO0005, EO0008, EO0011, EO0014, EO0015,
+EO0051 and EO0052) are warnings in strict and informational in pragmatic.
+EO0009 also reports allowed factories as informational review items. Explicit
+Roslyn severity settings take precedence over the reported level. The CLI
+catalog describes the strict defaults; actual findings include their effective
+severity and category. See the [configuration example](../README.md#rule-configuration).
+
 ## Types and state
 
-- Class-wide rules cover classes and record classes, not interfaces, structs, enums,
+- Unless noted otherwise, class-wide rules cover classes and record classes, not interfaces, structs, enums,
   or compiler-generated top-level `Program`. Static classes are exempt from state,
   sealing, and constructor rules, but their static methods still trigger EO0009.
 - EO0004/EO0006 count declared instance fields and properties across partial types.
@@ -17,9 +34,28 @@ getters, immutability, and private-state rules.
   count as state. Merely accepting or forwarding a parameter does not. Parameters
   used only to initialize a declared field/property do not add a second state slot.
   This is a syntax/semantic approximation of capture, not compiler layout analysis.
-- EO0012 checks declared fields/properties, not compiler-synthesized captured
-  primary-constructor fields. `readonly` is shallow: mutations to referenced
-  collections are outside this rule's scope. `init` is accepted.
+- EO0012, EO0013 and EO0034 include structs and record structs. EO0012 checks
+  reassignable fields, non-`init` setters and writable ref properties, not
+  synthesized storage. `readonly` is shallow: EO0013 handles exposure of mutable
+  collections separately.
+- The shared classifier uses declared instance operations, fields, properties,
+  mutability and value semantics, never `Dto`/`Result` suffixes. Without ordinary
+  instance methods a type is a data container. Records, readonly structs,
+  `IEquatable<Self>` and operations combining two values of the same type into
+  another such value suggest value semantics only when the state is immutable.
+  Objects with behavior and private interface dependencies are treated as
+  services. These are local signals, not proofs of immutability or ownership.
+- With `eo_allow_immutable_data_contracts`, EO0013 accepts read-only/`init`
+  members of data containers and value objects. A mutable member still warns
+  without making immutable siblings on a data container violations. EO0034
+  remains opt-in and can report mutable records with two or more public stored
+  members. It excludes value objects in both profiles.
+- In pragmatic mode, the state rules and EO0001 respect overrides, implemented
+  interface contracts and explicit member serialization attributes (`DataMember`,
+  `JsonInclude`, `JsonPropertyName`, Newtonsoft `JsonProperty`, `XmlElement`,
+  `XmlAttribute`). A get-only interface does not justify adding a setter.
+  EO0001 also recognizes an accessor used by the `Write` override of the type's
+  registered System.Text.Json converter when the writer is in the compilation.
 - EO0005 requires C# `sealed`; unlike Kotlin, C# classes are inheritable by default.
   Abstract classes trigger the rule. Review inheritance and framework requirements
   before applying the suggested redesign.
@@ -31,12 +67,16 @@ getters, immutability, and private-state rules.
 
 ## Members and expressions
 
-- EO0001 matches `Get` followed by an uppercase character with zero parameters.
-  Method overrides and explicit interface implementations are exempt.
-  Explicit getter bodies and expression-bodied properties trigger it; automatic
-  getters do not. Explicit accessors are checked even on overrides.
+- EO0001 inspects Roslyn operation blocks of parameterless ordinary methods and
+  explicit getters, including expression bodies. A single return of an instance
+  field, property on `this` or captured primary parameter qualifies regardless of
+  the name. Calls, arithmetic, comparisons and multi-statement bodies are not
+  trivial returns. Auto-getters, overrides and explicit interface implementations
+  are exempt. Strict also retains literal returns from manual getters and `GetX`
+  methods. This rule does not trace aliases or inline other methods.
 - EO0002 requires a public constant in an entirely public containing-type chain;
   an internal/private containing type prevents effective public exposure.
+  `eo_allow_enum_constants` excludes enum members only.
 - EO0003 matches `Set` followed by an uppercase character and explicit `set`
   accessor bodies. Overrides/explicit interface method implementations are exempt.
   Auto-setters are handled by EO0012; `init` does not trigger EO0003.
@@ -44,14 +84,22 @@ getters, immutability, and private-state rules.
   not properties, nullable generic arguments (`Task<T?>`, `List<T?>`), inferred
   lambda returns, or nullable flow analysis.
 - EO0009 includes explicit `Main`, extension methods, and static interface methods.
+  With `eo_allow_named_factories`, a method returning its containing type and
+  directly constructing that type at every return is a review item. A static
+  method merely returning an existing instance is not a factory by this test.
   Framework-required cases should use scoped configuration or justified suppression.
   Local functions, operators, accessors, and synthesized methods are excluded.
 - EO0011 checks `is` type tests, declaration/type patterns (including switch
   patterns), typed recursive patterns, `as`, explicit reference downcasts, and
   unboxing. Null/constant/property-only patterns, numeric conversions, upcasts,
   `typeof`, and reflection APIs are outside its scope.
-- EO0013 includes public properties even with private setters; overridden properties
-  and explicit interface properties are exempt. Static state is excluded.
+- EO0013 checks non-private stored state, including properties with private
+  setters. It skips static state, overrides, explicit interface properties and
+  computed queries. A directly returned mutable collection still exposes state:
+  arrays, `ICollection<T>` implementations, stacks, queues and non-generic
+  lists/dictionaries are examples. Read-only interfaces, immutable and frozen
+  collections, and computed copies like `items.ToArray()` are not evidence of
+  mutable exposure. The rule does not follow aliases or inspect element types.
 - EO0014 checks ordinary class methods, including implicit-private methods;
   overrides and explicit interface implementations are exempt. Its recommendation
   is to extract a responsibility, not make private implementation details public.
@@ -100,12 +148,19 @@ For each ordinary method body:
 3. Accept identifiable parameters, locals, and direct fields/properties of `this`,
    where the accessed member's declaring type is source-defined and differs from
    the current type. Metadata-only library types are excluded.
-4. Report the strongest candidate when it has at least `eo_feature_envy_min_members`
+4. Count foreign reads directly involved in calculations or decisions (operators,
+   patterns, conditions, switch selectors), not simple constructor arguments,
+   assignments, tuple projections or forwarding. String concatenation is excluded.
+5. Report the strongest candidate when it has at least `eo_feature_envy_min_members`
    distinct members (default 3) and more than the method's distinct reads on `this`.
-5. Include receiver name, member names, counts, and `confidence: "heuristic"`.
+6. Include receiver name, member names, counts, and `confidence: "heuristic"`.
 
-Alias/data-flow tracking, indirect receivers, helper calls, and interprocedural
-analysis are outside this initial implementation. Repeated reads of one member
+EO0018, EO0050 and EO0053 follow simple single-write locals, receiver aliases,
+ordinary conversions and synthesized positional record deconstruction. Only
+consumed slots contribute; discards, reassigned values, ref/out escapes and
+custom deconstructors do not establish member origins. This is conservative
+intraprocedural tracking, not general control-flow analysis or inlining.
+Repeated reads of one member
 count once. The suggestion is Move Method or Extract Method, following
 [Refactoring.Guru](https://refactoring.guru/smells/feature-envy). Deliberate Strategy
 or Visitor separation may be justified; this heuristic cannot decide design intent.
@@ -194,3 +249,24 @@ eo_partial_min_code_lines = 300
 [Views/**/*.cs]
 dotnet_diagnostic.EO0052.severity = none
 ```
+
+## EO0053: Repeated domain decisions
+
+One heuristic warning per comparison repeated in distinct ordinary methods of
+the same compilation. The default is `eo_repeated_decision_min_occurrences = 3`;
+at least two distinct methods are always required. The first comparison in
+ordinal file-path/source order supplies the threshold and primary location.
+Each other method contributes its first match to `relatedLocations`.
+
+The key is the source-defined foreign field or property symbol, the comparison
+and the typed threshold. `r.TokenCount > remainingTokens` and
+`remainingTokens < reply.TokenCount` match. Receivers can be parameters, locals,
+or direct members of `this`. Limits match by local/parameter name, constant
+value, or qualified member/constant name. Distinct thresholds, source members
+and operators are kept separate. The rule checks built-in `<`, `<=`, `>`, `>=`
+and enum equality/inequality. It skips comparisons inside the data owner,
+recognized test methods, lambdas and local functions.
+
+Identical names do not prove identical business meaning. Conversely, renamed
+limits, complex aliases, overloaded operators and indirect calculations can hide a
+shared decision. Review the sites together before consolidating the rule.

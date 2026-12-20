@@ -9,12 +9,12 @@ public sealed class FinalClassesOnlyRule : IElegantObjectsRule
         "Implementation inheritance couples subclasses to a parent's implementation.",
         "Use an interface and composition for variation; mark the concrete class sealed after reviewing derived types.",
         "https://refactoring.guru/replace-inheritance-with-delegation",
-        "class Price { }", "sealed class Price : IPrice { }");
+        "class Price { }", "sealed class Price : IPrice { }", category: "philosophical");
 
     public void Initialize(AnalysisContext context) => context.RegisterSymbolAction(c =>
     {
         var type = (INamedTypeSymbol)c.Symbol;
         if (RuleHelpers.IsClass(type) && !type.IsStatic && !type.IsSealed)
-            c.ReportDiagnostic(Definition.Report(RuleHelpers.Location(type), $"Class '{type.Name}' permits implementation inheritance."));
+            c.ReportDiagnostic(Definition.Preference(c.Options, RuleHelpers.Location(type), $"Class '{type.Name}' permits implementation inheritance."));
     }, SymbolKind.NamedType);
 }

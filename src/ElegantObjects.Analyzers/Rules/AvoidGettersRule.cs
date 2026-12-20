@@ -1,7 +1,6 @@
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
+using Microsoft.CodeAnalysis.Operations;
 
 namespace ElegantObjects.Analyzers.Rules;
 
@@ -9,30 +8,35 @@ public sealed class AvoidGettersRule : IElegantObjectsRule
 {
     public RuleDefinition Definition { get; } = new("EO0001", "avoid-getters", "Prefer behavior to getters",
         "Getter-oriented APIs expose representation and move behavior away from its data.",
-        "Replace data retrieval with an operation expressing the caller's intent; move dependent behavior into the object.",
+        "Do not replace a property with a method that simply returns the same value. Consider moving dependent behavior into the object, or retaining an immutable data contract.",
         "https://refactoring.guru/smells/data-class",
-        "decimal GetBalance() => balance;", "bool CanAfford(decimal price) => balance >= price;");
+        "decimal Balance() => balance;", "bool CanAfford(decimal price) => balance >= price;", category: "behavioral");
 
-    public void Initialize(AnalysisContext context)
+    public void Initialize(AnalysisContext context) => context.RegisterOperationBlockAction(c =>
     {
-        context.RegisterSymbolAction(c =>
+        if (c.OwningSymbol is not IMethodSymbol { MethodKind: MethodKind.Ordinary or MethodKind.PropertyGet,
+                Parameters.Length: 0, IsImplicitlyDeclared: false } method
+            || RuleHelpers.IsContract(method) || c.OperationBlocks.Length != 1
+            || c.OperationBlocks[0] is not IBlockOperation { Operations.Length: 1 } block
+            || block.Operations[0] is not IReturnOperation { ReturnedValue: { } value })
+            return;
+        var member = method.AssociatedSymbol ?? method;
+        var location = RuleHelpers.Location(member);
+        var profile = new AnalysisProfile(c.Options, location.SourceTree!);
+        if (!profile.DetectGetters || profile.Pragmatic && StatePolicy.RequiredRepresentation(member))
+            return;
+        var state = SmellFacts.Value(value) switch
         {
-            var method = (IMethodSymbol)c.Symbol;
-            if (method.MethodKind == MethodKind.Ordinary && !RuleHelpers.IsContract(method)
-                && method.Parameters.Length == 0 && RuleHelpers.HasPrefix(method.Name, "Get"))
-                c.ReportDiagnostic(Definition.Report(RuleHelpers.Location(method), $"Method '{method.Name}' is a zero-argument getter."));
-        }, SymbolKind.Method);
-        context.RegisterSyntaxNodeAction(c =>
-        {
-            var accessor = (AccessorDeclarationSyntax)c.Node;
-            if (accessor.Body != null || accessor.ExpressionBody != null)
-                c.ReportDiagnostic(Definition.Report(accessor.Keyword.GetLocation(), "Property has an explicit getter implementation."));
-        }, SyntaxKind.GetAccessorDeclaration);
-        context.RegisterSyntaxNodeAction(c =>
-        {
-            var property = (PropertyDeclarationSyntax)c.Node;
-            if (property.ExpressionBody != null)
-                c.ReportDiagnostic(Definition.Report(property.Identifier.GetLocation(), $"Property '{property.Identifier.ValueText}' is an expression-bodied getter."));
-        }, SyntaxKind.PropertyDeclaration);
-    }
+            IFieldReferenceOperation { Instance: IInstanceReferenceOperation } field => $"field '{field.Field.Name}'",
+            IPropertyReferenceOperation { Instance: IInstanceReferenceOperation, Property.IsIndexer: false } property =>
+                $"property '{property.Property.Name}'",
+            IParameterReferenceOperation { Parameter.ContainingSymbol: IMethodSymbol { MethodKind: MethodKind.Constructor } } parameter =>
+                $"constructor parameter '{parameter.Parameter.Name}'",
+            ILiteralOperation when !profile.Pragmatic && (member is IPropertySymbol || RuleHelpers.HasPrefix(method.Name, "Get")) =>
+                "a literal",
+            _ => null,
+        };
+        if (state != null && !(profile.Pragmatic && StatePolicy.UsedByJsonWriter(member, c.Compilation, c.CancellationToken)))
+            c.ReportDiagnostic(Definition.Report(location, $"'{member.Name}' only returns {state} without applying any behavior."));
+    });
 }

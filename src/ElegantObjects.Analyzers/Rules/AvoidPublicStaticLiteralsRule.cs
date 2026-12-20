@@ -16,6 +16,9 @@ public sealed class AvoidPublicStaticLiteralsRule : IElegantObjectsRule
         var field = (IFieldSymbol)c.Symbol;
         if (!field.IsConst || field.DeclaredAccessibility != Accessibility.Public)
             return;
+        if (field.ContainingType.TypeKind == TypeKind.Enum
+            && new AnalysisProfile(c.Options, RuleHelpers.Location(field).SourceTree!).AllowEnums)
+            return;
         for (var type = field.ContainingType; type != null; type = type.ContainingType)
             if (type.DeclaredAccessibility != Accessibility.Public)
                 return;

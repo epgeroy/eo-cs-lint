@@ -135,7 +135,8 @@ public sealed class CatalogSmellTests
         Assert.DoesNotContain(await AnalyzerTest.Run(negative, enable: id), d => d.Id == id);
     }
 
-    public static IEnumerable<object[]> OptInCases() => Cases().Select(row => new[] { row[0], row[1] });
+    public static IEnumerable<object[]> OptInCases() => Cases().Where(row => (string)row[0] != "EO0023")
+        .Select(row => new[] { row[0], row[1] });
 
     [Theory]
     [MemberData(nameof(OptInCases))]

@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Threading;
@@ -10,98 +11,78 @@ namespace ElegantObjects.Cli;
 internal static class Program
 {
     private const string Usage = """
-        eo-lint <project.csproj|solution.sln|solution.slnx> [--format json|text] [--framework net10.0] [--history-commits 100]
-        eo-lint rules
+        eo-lint [plan] <directory|file.cs[:first-last]|project.csproj|solution.sln[x]>... [options]
+        eo-lint [--symbol <qualified-name>|--changed|--staged|--since <revision>] [options]
+        eo-lint verify --session <name> [--incremental] [--preserve-public-api]
+        eo-lint plan|summary|progress|compare|show --session <name> [--rule ID] [--symbol NAME] [--introduced]
+        eo-lint doctor [scope] | rules | explain <ID>
 
-        JSON is the default output. Run dotnet restore on the target before linting.
+        --workspace <project or solution>  --framework <tfm>  --property Name=Value  --restore
+        --history-commits <1..1000>  --format json|text|agent|summary|sarif
+        --session <name> | --save-baseline <name> | --compare <name>  [--report-dir <directory>]
+
+        JSON is the default. Restore dependencies before linting or request --restore.
         Exit codes: 0 = no warning/error findings, 1 = findings, 2 = input/load/compiler/tool failure.
         """;
 
     public static async Task<int> Main(string[] args)
     {
-        var text = false;
+        Command? command = null;
         try
         {
-            if (args.Length == 1 && args[0] is "--help" or "-h")
+            if (args is ["--help" or "-h"])
             {
                 Console.WriteLine(Usage);
                 return 0;
             }
-            if (args.Length == 1 && args[0] == "rules")
+            if (args is ["rules"])
             {
                 Console.WriteLine(JsonSerializer.Serialize(Feedback.Catalog(), Feedback.JsonOptions));
                 return 0;
             }
-            if (args.Length == 0 || args[0].StartsWith("--", StringComparison.Ordinal))
-                throw new ArgumentException(Usage);
-            string? framework = null;
-            var historyCommits = 0;
-            var seen = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
-            for (var index = 1; index < args.Length; index += 2)
+            if (args is ["explain", var id])
             {
-                if (index + 1 >= args.Length || !seen.Add(args[index]))
-                    throw new ArgumentException($"Missing value or repeated option: {args[index]}");
-                switch (args[index])
-                {
-                    case "--format" when args[index + 1] is "json" or "text":
-                        text = args[index + 1] == "text";
-                        break;
-                    case "--framework" when !string.IsNullOrWhiteSpace(args[index + 1]):
-                        framework = args[index + 1];
-                        break;
-                    case "--history-commits" when int.TryParse(args[index + 1], out var count) && count is >= 1 and <= 1000:
-                        historyCommits = count;
-                        break;
-                    default:
-                        throw new ArgumentException($"Invalid option or value: {args[index]} {args[index + 1]}");
-                }
+                var catalog = JsonSerializer.SerializeToElement(Feedback.Catalog(), Feedback.JsonOptions);
+                var rule = catalog.GetProperty("rules").EnumerateArray().FirstOrDefault(item =>
+                    string.Equals(item.GetProperty("id").GetString(), id, StringComparison.OrdinalIgnoreCase));
+                if (rule.ValueKind == JsonValueKind.Undefined)
+                    throw new ArgumentException($"Unknown rule: {id}");
+                Console.WriteLine(rule.GetRawText());
+                return 0;
             }
+            command = Command.Parse(args);
             using var cancellation = new CancellationTokenSource();
             Console.CancelKeyPress += (_, eventArgs) =>
             {
                 eventArgs.Cancel = true;
                 cancellation.Cancel();
             };
-            // Keep MSBuild-dependent types in LintRunner so the locator registers before
-            // the JIT loads any Microsoft.Build assemblies.
-            MSBuildLocator.RegisterDefaults();
-            var report = await LintRunner.RunAsync(args[0], framework, cancellation.Token, historyCommits);
-            Write(report, text);
+            // Register before any workspace-dependent types are loaded by the JIT.
+            if (!command.Stored)
+                MSBuildLocator.RegisterDefaults();
+            if (command.Name == "doctor" && command.Request == null)
+            {
+                var sdk = await DotNet.Run(Directory.GetCurrentDirectory(), cancellation.Token, "--version");
+                Console.WriteLine(JsonSerializer.Serialize(new { sdk, cli = Snapshot.Cli, analyzer = Snapshot.Analyzer,
+                    msbuild = MSBuildLocator.IsRegistered, project = "not-evaluated" }, Feedback.JsonOptions));
+                return 0;
+            }
+            var report = command.Session == null
+                ? (await LintRunner.Analyze(command.Request!, command.Restore, null, null, cancellation.Token)).Report
+                : await new Session(command).Run(cancellation.Token);
+            Output.Write(report, command);
             return report.ExitCode;
         }
         catch (Exception exception)
         {
-            var code = exception is OperationCanceledException ? "cancelled"
-                : exception is ArgumentException ? "invalid-arguments" : "tool-failure";
+            var code = exception switch
+            {
+                InputException input => input.Code, OperationCanceledException => "cancelled",
+                ArgumentException => "invalid-arguments", _ => "tool-failure",
+            };
             var report = Feedback.Report([], [new ToolError(code, exception.Message)]);
-            Write(report, text);
+            Output.Write(report, command);
             return report.ExitCode;
         }
-    }
-
-    private static void Write(LintReport report, bool text)
-    {
-        if (!text)
-        {
-            Console.WriteLine(JsonSerializer.Serialize(report, Feedback.JsonOptions));
-            return;
-        }
-        foreach (var finding in report.Diagnostics)
-        {
-            var location = finding.Location;
-            Console.WriteLine($"{location?.Path}({location?.Start.Line},{location?.Start.Column}): {finding.Severity} {finding.Id}: {finding.Message}");
-            Console.WriteLine($"  Why: {finding.Rationale}");
-            Console.WriteLine($"  Confidence: {finding.Confidence}; fix: {finding.FixKind}");
-            foreach (var related in finding.RelatedLocations)
-                Console.WriteLine($"  Related: {related.Path}({related.Start.Line},{related.Start.Column})");
-            if (finding.Example is { } example)
-            {
-                Console.WriteLine($"  Before: {example.Before}");
-                Console.WriteLine($"  After: {example.After}");
-            }
-        }
-        foreach (var error in report.Errors)
-            Console.WriteLine($"error {error.Code}: {error.Message}");
-        Console.WriteLine($"{report.Status}: {report.Summary.Findings} findings, {report.Errors.Count} tool/compiler errors");
     }
 }

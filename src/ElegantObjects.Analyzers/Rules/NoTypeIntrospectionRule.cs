@@ -12,7 +12,7 @@ public sealed class NoTypeIntrospectionRule : IElegantObjectsRule
         "Introduce behavior on an interface and dispatch through the object rather than inspecting its runtime type.",
         "https://refactoring.guru/replace-conditional-with-polymorphism",
         "if (shape is Circle circle) return circle.Radius * circle.Radius * Math.PI;",
-        "return shape.Area();");
+        "return shape.Area();", category: "philosophical");
 
     public void Initialize(AnalysisContext context)
     {
@@ -20,7 +20,7 @@ public sealed class NoTypeIntrospectionRule : IElegantObjectsRule
         {
             if (c.Node is RecursivePatternSyntax { Type: null })
                 return;
-            c.ReportDiagnostic(Definition.Report(c.Node.GetLocation(), $"Expression '{c.Node}' inspects or casts a runtime type."));
+            c.ReportDiagnostic(Definition.Preference(c.Options, c.Node.GetLocation(), $"Expression '{c.Node}' inspects or casts a runtime type."));
         },
             SyntaxKind.IsExpression, SyntaxKind.AsExpression, SyntaxKind.DeclarationPattern, SyntaxKind.TypePattern,
             SyntaxKind.RecursivePattern);
@@ -32,7 +32,7 @@ public sealed class NoTypeIntrospectionRule : IElegantObjectsRule
                 return;
             var conversion = c.SemanticModel.ClassifyConversion(cast.Expression, targetType);
             if (conversion.IsExplicit && (conversion.IsReference || conversion.IsUnboxing))
-                c.ReportDiagnostic(Definition.Report(cast.GetLocation(), $"Cast '{cast}' depends on a runtime type."));
+                c.ReportDiagnostic(Definition.Preference(c.Options, cast.GetLocation(), $"Cast '{cast}' depends on a runtime type."));
         }, SyntaxKind.CastExpression);
     }
 }

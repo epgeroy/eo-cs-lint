@@ -15,15 +15,12 @@ public sealed class PreferImmutableObjectsRule : IElegantObjectsRule
     public void Initialize(AnalysisContext context) => context.RegisterSymbolAction(c =>
     {
         var symbol = c.Symbol;
-        if (symbol.IsImplicitlyDeclared || symbol.IsStatic || !RuleHelpers.IsClass(symbol.ContainingType))
+        if (symbol.IsImplicitlyDeclared || symbol.IsStatic || !StatePolicy.AppliesTo(symbol.ContainingType)
+            || !StatePolicy.Writable(symbol))
             return;
-        var mutable = symbol switch
-        {
-            IFieldSymbol field => !field.IsReadOnly && !field.IsConst,
-            IPropertySymbol property => property.SetMethod is { IsInitOnly: false },
-            _ => false,
-        };
-        if (mutable)
-            c.ReportDiagnostic(Definition.Report(RuleHelpers.Location(symbol), $"State member '{symbol.Name}' can be changed after construction."));
+        var location = RuleHelpers.Location(symbol);
+        if (new AnalysisProfile(c.Options, location.SourceTree!).Pragmatic && StatePolicy.RequiredRepresentation(symbol))
+            return;
+        c.ReportDiagnostic(Definition.Report(location, $"State member '{symbol.Name}' can be changed after construction."));
     }, SymbolKind.Field, SymbolKind.Property);
 }

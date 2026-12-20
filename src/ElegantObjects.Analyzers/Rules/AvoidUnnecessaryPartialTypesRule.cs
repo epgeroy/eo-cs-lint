@@ -17,7 +17,7 @@ public sealed class AvoidUnnecessaryPartialTypesRule : IElegantObjectsRule
         "Consolidate the declarations and remove partial unless a partial member requires it. For independent responsibilities, extract a collaborator instead.",
         "https://learn.microsoft.com/en-us/dotnet/csharp/programming-guide/classes-and-structs/partial-classes-and-methods",
         "// Account.cs\npartial class Account { }\n// Account.Id.cs\npartial class Account { private readonly int id; }",
-        "// Account.cs\nclass Account { private readonly int id; }");
+        "// Account.cs\nclass Account { private readonly int id; }", category: "philosophical");
 
     public void Initialize(AnalysisContext context) => context.RegisterSymbolAction(Analyze, SymbolKind.NamedType);
 
@@ -61,7 +61,7 @@ public sealed class AvoidUnnecessaryPartialTypesRule : IElegantObjectsRule
             reasons.Add($"the one-top-level-type rule is not met in {string.Join(", ", crowded.Select(file => file.SyntaxTree.FilePath))}");
         if (lines <= threshold)
             reasons.Add($"the combined size must exceed {threshold} code lines");
-        context.ReportDiagnostic(Definition.Report(anchor.Identifier.GetLocation(),
+        context.ReportDiagnostic(Definition.Preference(context.Options, anchor.Identifier.GetLocation(),
             $"Partial type '{type.ToDisplayString()}' has {lines} code lines (handwritten files: {fileCount}; declarations: {parts.Length}); {string.Join("; ", reasons)}.",
             relatedLocations: parts.Skip(1).Select(part => part.Identifier.GetLocation())));
     }

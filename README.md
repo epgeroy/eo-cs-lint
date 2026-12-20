@@ -4,7 +4,7 @@ An extensible **Roslyn** Elegant Objects C# linter inspired by the 17 rules in
 [`eo-kt-lint`](https://github.com/Skufler/eo-kt-lint).
 Includes a NuGet analyzer for IDE/build feedback and a .NET CLI for agents and CI.
 
-The catalog contains **52 rules: 50 Roslyn rules and 2 optional Git-history checks**.
+The catalog contains **53 rules: 51 Roslyn rules and 2 optional Git-history checks**.
 See the [full smell inventory and detection boundaries](docs/catalog-smells.md).
 
 Every EO diagnostic has a stable ID, precise source span, observed evidence, rationale,
@@ -43,6 +43,36 @@ invalid input, workspace loading, compilation, cancellation, or analyzer failure
 Informational findings do not fail the run. Errors are structured too; an incomplete
 analysis never reports success. Compiler errors can coexist with partial lint findings.
 
+## Scoped analysis and refactoring sessions
+
+```sh
+eo-lint src/Payments/ --session payments --format agent
+eo-lint plan --session payments
+# Make one cohesive change, then run the relevant behavioral tests.
+eo-lint verify --session payments --incremental --preserve-public-api --format agent
+eo-lint show --session payments --introduced
+eo-lint summary --session payments --format summary
+```
+
+The CLI discovers project ownership from MSBuild, analyzes complete owning
+compilations and filters the reported findings. Include `--workspace App.slnx`
+to choose a specific solution. A named session keeps its baseline, subsequent
+passes and API reference metadata under `TestResults/eo-lint/`. Without a session,
+linting writes no reports. Use `eo-lint explain EO0013` for individual rule guidance.
+
+```sh
+eo-lint src/A/ src/B/ --format summary
+eo-lint src/A/Receipt.cs:35-76 --framework net10.0
+eo-lint --symbol Shop.Receipt.Total --workspace Shop.slnx
+eo-lint --changed --format agent
+eo-lint --staged --format sarif
+eo-lint --since origin/main --workspace Shop.slnx
+eo-lint doctor src/A/ --property AdminFrontendHosting=external --restore
+```
+
+See [scopes, sessions and comparison semantics](docs/scoped-analysis.md) for
+coverage, Git and compatibility boundaries, and [the JSON contract](docs/agent-feedback.md).
+
 ### Try Feature Envy
 
 ```sh
@@ -60,7 +90,7 @@ Strategy, Visitor, and similar designs can intentionally separate data and behav
 
 ```sh
 dotnet pack ElegantObjects.slnx -c Release -o artifacts/packages
-dotnet tool install ElegantObjects.Cli --version 0.3.2 \
+dotnet tool install ElegantObjects.Cli --version 0.4.0 \
   --add-source ./artifacts/packages --tool-path ./artifacts/tools
 ./artifacts/tools/eo-lint /path/to/App.csproj
 ```
@@ -69,7 +99,7 @@ Install the locally built analyzer into a consumer project:
 
 ```sh
 dotnet add /path/to/App.csproj package ElegantObjects.Analyzers \
-  --version 0.3.2 --source "$PWD/artifacts/packages"
+  --version 0.4.0 --source "$PWD/artifacts/packages"
 ```
 
 Use `PrivateAssets="all"` on its `PackageReference` to keep analyzer tooling from
@@ -104,23 +134,53 @@ artifacts. The publishing job exchanges GitHub's OIDC token for a short-lived
 NuGet key and pushes those exact packages. Push/PR events perform the normal build;
 the publish job runs on manual dispatch. API-key secrets are not needed for this flow.
 
-The version comes from `Directory.Build.props` (currently `0.3.2`). Increment it
+The version comes from `Directory.Build.props` (currently `0.4.0`). Increment it
 before publishing changed package contents. Reruns skip versions already uploaded,
 which also allows retrying after only one of the two packages was published.
 
 After NuGet validation and indexing complete, consumers can install with:
 
 ```sh
-dotnet add MyApp.csproj package ElegantObjects.Analyzers --version 0.3.2
-dotnet tool install --global ElegantObjects.Cli --version 0.3.2
+dotnet add MyApp.csproj package ElegantObjects.Analyzers --version 0.4.0
+dotnet tool install --global ElegantObjects.Cli --version 0.4.0
 ```
 
 ## Rule configuration
 
-Use normal Roslyn `.editorconfig` severity settings (`none`, `silent`, `suggestion`,
-`warning`, `error`). EO0001–EO0017, EO0019, EO0051 and EO0052 default to warning: this is a strict EO profile,
-including opinions such as avoiding private methods and public properties.
-Tune the profile to your project's contracts.
+**Strict** is the default. EO0001–EO0017, EO0019, EO0023 and EO0051–EO0053
+default to warnings. EO0023 (long parameter lists) and EO0053 (repeated domain
+decisions) are enabled in both profiles.
+
+Select **pragmatic** for idiomatic C# contracts and informational design
+preferences. The first line under `[*.cs]` selects the profile; the other lines
+show its defaults and can be overridden individually.
+
+```ini
+[*.cs]
+eo_profile = pragmatic
+eo_allow_immutable_data_contracts = true
+eo_allow_enum_constants = true
+eo_allow_named_factories = true
+eo_detect_trivial_getters = true
+eo_detect_repeated_domain_decisions = true
+eo_repeated_decision_min_occurrences = 3
+```
+
+| Evidence | Strict | Pragmatic |
+|---|---|---|
+| Immutable data-contract or value-object state | Warning | Allowed |
+| Externally writable state or exposed mutable collection | Warning | Warning |
+| Trivial state-returning method or manual getter | Warning | Warning |
+| Computation or decision | Allowed by EO0001/EO0013 | Allowed by EO0001/EO0013 |
+| Public enum constants | Warning | Allowed |
+| Named factory constructing the enclosing type | Warning | Info |
+| Unsealed class and other philosophical preferences | Warning | Info |
+| Same foreign-data decision in three methods | Warning | Warning |
+
+In strict mode the three `eo_allow_*` flags default to `false`. Unknown profile
+names fall back to strict; invalid booleans use the profile default. Standard
+Roslyn `.editorconfig` severities (`none`, `silent`, `suggestion`, `warning`,
+`error`) override the severity of reported findings. See [rule boundaries](docs/rules.md).
 
 ```ini
 [*.cs]
@@ -152,8 +212,9 @@ non-C# solution entries, such as JavaScript `.esproj` web apps. ASP.NET Core web
 apps using `.csproj` are analyzed normally. A solution containing only non-C#
 projects returns a clean report with zero findings.
 Generated code is excluded by Roslyn's generated-code handling.
-For multi-targeting, use `--framework net10.0` (or another declared target) and run once
-per target; without this option the MSBuild design-time default is used.
+For multi-targeting, use `--framework net10.0` (or another declared target) to
+select a target. Without this option the CLI reports the targets loaded by MSBuild.
+Check `coverage.targets` before assuming a particular target was analyzed.
 
 ## Rules
 
@@ -162,7 +223,7 @@ Run `eo-lint rules` for the full machine-readable rule catalog and examples.
 
 | ID | Kotlin-inspired rule | C# behavior |
 |---|---|---|
-| EO0001 | avoid-getters | Zero-argument `GetX` methods and explicit/expression-bodied getters |
+| EO0001 | avoid-getters | Methods and manual getters returning state without behavior, regardless of name |
 | EO0002 | avoid-public-static-literals | Effectively public `const` fields |
 | EO0003 | avoid-setters | `SetX` methods and explicit setter bodies |
 | EO0004 | class-must-have-state | Classes must declare instance state |
@@ -174,15 +235,29 @@ Run `eo-lint rules` for the full machine-readable rule catalog and examples.
 | EO0010 | no-try-catch-in-tests | Use exception assertions in test methods |
 | EO0011 | no-type-introspection | Runtime type patterns, `as`, reference downcasts/unboxing |
 | EO0012 | prefer-immutable-objects | `readonly` fields, get-only or `init` properties |
-| EO0013 | private-fields-required | Instance fields/properties must be private |
+| EO0013 | private-fields-required | Exposed instance state, with profile-specific contract handling |
 | EO0014 | public-methods-only | Extract non-public methods into collaborators |
 | EO0015 | single-primary-constructor | At most one explicit instance constructor |
 | EO0016 | skip-requires-reason | Explain suppressed diagnostics and skipped tests |
 | EO0017 | test-must-assert | Recognized direct assertions in test methods |
-| EO0018 | feature-envy | Opt-in semantic, receiver-aware data-access heuristic |
+| EO0018 | feature-envy | Opt-in decisions and computations dominated by one collaborator's data |
 | EO0019 | name-complex-conditions | Chains of 3+ predicates must express inline checks through named boolean values/calls |
+| EO0023 | long-parameter-list | More than 4 method or constructor parameters by default |
 | EO0051 | one-type-per-file | Declare one top-level class, record, struct, interface, or enum per file |
 | EO0052 | avoid-unnecessary-partial-types | Split handwritten classes/records only above 300 combined code lines, in separate one-type files |
+| EO0053 | repeated-domain-decision | The same comparison on a foreign member across distinct methods |
+
+### Review the decision, not just the syntax
+
+Pragmatic mode accepts `public sealed record Result(string Text, int TokenCount);`.
+Changing `Text` into `string Text() => text;` still exposes the same value and
+triggers EO0001. `bool IsEmpty() => string.IsNullOrWhiteSpace(text);` performs
+a meaningful query.
+
+If three methods independently check `result.TokenCount > remainingTokens`,
+EO0053 reports one heuristic finding with the other comparison sites attached.
+Consider sharing the decision in `Result` or a quota policy if the checks should
+change together. The responses (reject, retry, notify) can stay with the consumers.
 
 ### Intention-revealing conditions
 
@@ -216,7 +291,7 @@ See [Decompose Conditional](https://refactoring.guru/decompose-conditional) and 
 
 ## Catalog smell review
 
-The broader design-smell rules EO0020–EO0050 are **opt-in**. Enable individual
+The broader design-smell rules EO0020–EO0050, except EO0023, are **opt-in**. Enable individual
 rules in `.editorconfig`, or merge the supplied
 [catalog review profile](config/catalog-review.editorconfig) into your configuration.
 The profile enables every catalog candidate, including Feature Envy, alongside the

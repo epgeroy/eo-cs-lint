@@ -37,6 +37,7 @@ dotnet_diagnostic.EO0049.severity = warning
 dotnet_diagnostic.EO0050.severity = warning
 dotnet_diagnostic.EO0051.severity = warning
 dotnet_diagnostic.EO0052.severity = warning
+dotnet_diagnostic.EO0053.severity = warning
 
 eo_max_statements = 30
 eo_max_class_members = 20
@@ -49,3 +50,4 @@ eo_message_chain_length = 3
 eo_max_nesting = 3
 eo_whole_object_min_members = 3
 eo_partial_min_code_lines = 300
+eo_repeated_decision_min_occurrences = 3
