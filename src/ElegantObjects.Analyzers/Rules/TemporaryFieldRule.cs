@@ -28,7 +28,7 @@ public sealed class TemporaryFieldRule() : SmellRule("EO0028", "temporary-field"
         var writes = uses.Count(name => name.Parent is AssignmentExpressionSyntax assignment && assignment.Left == name
             || name.Parent is MemberAccessExpressionSyntax access && access.Parent is AssignmentExpressionSyntax memberAssignment && memberAssignment.Left == access);
         if (methods.Length == 1 && methods[0] != null && writes > 0 && uses.Length > writes)
-            c.ReportDiagnostic(Definition.Report(RuleHelpers.Location(field),
+            c.ReportDiagnostic(Definition.Preference(c.Options, RuleHelpers.Location(field),
                 $"Nullable field '{field.Name}' has {uses.Length} references, including {writes} assignments, all in '{methods[0]!.Identifier.ValueText}'.",
                 "heuristic", new[] { methods[0]!.Identifier.GetLocation() }));
     }, SymbolKind.Field);

@@ -46,7 +46,7 @@ public sealed class MultiPurposeVariablesRule() : SmellRule("EO0047", "multi-pur
                 if (types.Length < 2)
                     continue;
                 var items = SmellFacts.Ordered(group, item => item.Location).ToArray();
-                c.ReportDiagnostic(Definition.Report(items[0].Location,
+                c.ReportDiagnostic(Definition.Preference(c.Options, items[0].Location,
                     $"Local '{group.Key!.Name}' receives values of different static types: {string.Join(", ", types.Select(type => type.ToDisplayString()).OrderBy(name => name, System.StringComparer.Ordinal))}.",
                     "heuristic", items.Skip(1).Select(item => item.Location)));
             }

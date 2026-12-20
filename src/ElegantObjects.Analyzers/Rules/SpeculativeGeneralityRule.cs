@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Diagnostics;
@@ -20,23 +21,24 @@ public sealed class SpeculativeGeneralityRule() : SmellRule("EO0037", "speculati
         start.RegisterCompilationEndAction(c =>
         {
             var all = types.ToArray();
+            var implemented = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            foreach (var candidate in all)
+            {
+                c.CancellationToken.ThrowIfCancellationRequested();
+                foreach (var contract in candidate.AllInterfaces)
+                    implemented.Add(contract.OriginalDefinition);
+                for (var current = candidate.BaseType; current != null; current = current.BaseType)
+                    implemented.Add(current.OriginalDefinition);
+            }
             foreach (var type in all.Where(type => !type.IsImplicitlyDeclared
                 && type.DeclaredAccessibility is Accessibility.Internal or Accessibility.Private
                 && (type.TypeKind == TypeKind.Interface || type.IsAbstract && !type.IsStatic)))
             {
-                if (all.Any(other => !SymbolEqualityComparer.Default.Equals(other, type)
-                    && (other.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, type.OriginalDefinition))
-                        || Bases(other).Any(b => SymbolEqualityComparer.Default.Equals(b.OriginalDefinition, type.OriginalDefinition)))))
+                if (implemented.Contains(type.OriginalDefinition))
                     continue;
-                c.ReportDiagnostic(Definition.Report(RuleHelpers.Location(type),
+                c.ReportDiagnostic(Definition.Preference(c.Options, RuleHelpers.Location(type),
                     $"Internal abstraction '{type.Name}' has no derived or implementing type in the analyzed source.", "heuristic"));
             }
         });
     });
-
-    private static System.Collections.Generic.IEnumerable<INamedTypeSymbol> Bases(INamedTypeSymbol type)
-    {
-        for (var current = type.BaseType; current != null; current = current.BaseType)
-            yield return current;
-    }
 }

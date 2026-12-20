@@ -177,7 +177,13 @@ public sealed class CliIntegrationTests
             var catalog = await CliAsync(directory, "rules");
             Assert.Equal(0, catalog.ExitCode);
             using (var document = JsonDocument.Parse(catalog.Output))
-                Assert.Equal(53, document.RootElement.GetProperty("rules").GetArrayLength());
+            {
+                var rules = document.RootElement.GetProperty("rules").EnumerateArray().ToArray();
+                Assert.Equal(53, rules.Length);
+                Assert.Equal(51, rules.Count(rule => rule.GetProperty("enabledByDefault").GetBoolean()));
+                Assert.All(rules, rule => Assert.Equal(rule.GetProperty("analysisKind").GetString() == "source",
+                    rule.GetProperty("enabledByDefault").GetBoolean()));
+            }
 
             var configurationPath = Path.Combine(directory, ".editorconfig");
             await File.WriteAllTextAsync(configurationPath, """
@@ -186,32 +192,38 @@ public sealed class CliIntegrationTests
                 eo_profile = pragmatic
                 [Strict.cs]
                 eo_profile = strict
+                dotnet_diagnostic.EO0048.severity = none
                 [Override.cs]
                 dotnet_diagnostic.EO0005.severity = warning
+                dotnet_diagnostic.EO0048.severity = error
                 """);
-            await File.WriteAllTextAsync(source, "public record Reply(string Text);");
+            await File.WriteAllTextAsync(source, "public record Reply(string Text) { public bool Long() => Text.Length > 20; }");
             var review = await CliAsync(directory, project);
             Assert.True(review.ExitCode == 0, review.Output + review.Error);
             using (var document = JsonDocument.Parse(review.Output))
             {
-                var finding = Assert.Single(document.RootElement.GetProperty("diagnostics").EnumerateArray());
-                Assert.Equal("EO0005", finding.GetProperty("id").GetString());
-                Assert.Equal("info", finding.GetProperty("severity").GetString());
+                var findings = document.RootElement.GetProperty("diagnostics").EnumerateArray().ToArray();
+                Assert.Equal(2, findings.Length);
+                Assert.All(findings, d => Assert.Equal("info", d.GetProperty("severity").GetString()));
+                var finding = Assert.Single(findings, d => d.GetProperty("id").GetString() == "EO0005");
                 Assert.Equal("philosophical", finding.GetProperty("category").GetString());
+                Assert.Single(findings, d => d.GetProperty("id").GetString() == "EO0048");
             }
             var strict = Path.Combine(directory, "Strict.cs");
             var overridden = Path.Combine(directory, "Override.cs");
-            await File.WriteAllTextAsync(strict, "public sealed record Strict(string Text);");
-            await File.WriteAllTextAsync(overridden, "public record Override(string Text);");
+            await File.WriteAllTextAsync(strict, "public sealed record Strict(string Text) { public bool Long() => Text.Length > 20; }");
+            await File.WriteAllTextAsync(overridden, "public record Override(string Text) { public bool Long() => Text.Length > 20; }");
             var mixed = await CliAsync(directory, project);
             Assert.True(mixed.ExitCode == 1, mixed.Output + mixed.Error);
             using (var document = JsonDocument.Parse(mixed.Output))
             {
                 var findings = document.RootElement.GetProperty("diagnostics").EnumerateArray().ToArray();
-                Assert.Equal(3, findings.Length);
+                Assert.Equal(5, findings.Length);
                 Assert.Single(findings, d => d.GetProperty("id").GetString() == "EO0013");
                 Assert.Single(findings, d => d.GetProperty("id").GetString() == "EO0005"
                     && d.GetProperty("severity").GetString() == "warning");
+                Assert.Single(findings, d => d.GetProperty("id").GetString() == "EO0048"
+                    && d.GetProperty("severity").GetString() == "error");
             }
             File.Delete(strict);
             File.Delete(overridden);

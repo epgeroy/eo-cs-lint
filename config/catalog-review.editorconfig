@@ -1,6 +1,6 @@
-# Merge these entries into the consuming project's .editorconfig.
-# All broader design smells are review candidates. History rules also require
-# eo-lint ... --history-commits 100; they do not run inside the compiler.
+# Optional: explicitly set catalog findings to warnings, including pragmatic
+# review candidates. All source checks are already enabled by default.
+# EO0029 and EO0031 also require eo-lint ... --history-commits 100.
 [*.cs]
 dotnet_diagnostic.EO0018.severity = warning
 dotnet_diagnostic.EO0019.severity = warning

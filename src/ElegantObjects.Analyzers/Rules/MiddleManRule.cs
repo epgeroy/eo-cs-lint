@@ -32,7 +32,7 @@ public sealed class MiddleManRule() : SmellRule("EO0041", "middle-man", "Review 
         }).Where(symbol => symbol is IFieldSymbol or IPropertySymbol).ToArray();
         var largest = targets.GroupBy(symbol => symbol!, SymbolEqualityComparer.Default).OrderByDescending(group => group.Count()).FirstOrDefault();
         if (largest != null && largest.Count() * 100 >= methods.Length * 80)
-            c.ReportDiagnostic(Definition.Report(RuleHelpers.Location(type),
+            c.ReportDiagnostic(Definition.Preference(c.Options, RuleHelpers.Location(type),
                 $"{largest.Count()} of {methods.Length} public instance methods forward their parameters unchanged to '{largest.Key!.Name}'.", "heuristic"));
     }, SymbolKind.NamedType);
 }

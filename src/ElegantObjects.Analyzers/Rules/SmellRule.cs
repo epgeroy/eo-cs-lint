@@ -13,7 +13,7 @@ namespace ElegantObjects.Analyzers.Rules;
 public abstract class SmellRule : IElegantObjectsRule
 {
     protected SmellRule(string id, string name, string title, string rationale, string action,
-        string reference, string before, string after, bool enabledByDefault = false, string category = "structural")
+        string reference, string before, string after, bool enabledByDefault = true, string category = "structural")
     {
         Definition = new RuleDefinition(id, name, title, rationale, action,
             "https://refactoring.guru/" + reference, before, after, enabledByDefault, category: category);
@@ -25,7 +25,11 @@ public abstract class SmellRule : IElegantObjectsRule
 
 internal static class SmellFacts
 {
-    // Avoid compilation-wide indexes when an opt-in rule is disabled everywhere.
+    // Project references can expose source symbols from a different compilation.
+    internal static IEnumerable<Location> LocalLocations(Compilation compilation, IEnumerable<Location> locations) =>
+        locations.Where(location => location.SourceTree is { } tree && compilation.ContainsSyntaxTree(tree));
+
+    // Avoid compilation-wide indexes when a rule is disabled everywhere.
     internal static bool Active(Compilation compilation, AnalyzerOptions analyzerOptions, RuleDefinition definition) =>
         compilation.SyntaxTrees.Any(tree => Active(compilation, analyzerOptions, definition, tree));
 

@@ -38,10 +38,12 @@ public sealed class ParallelInheritanceRule() : SmellRule("EO0030", "parallel-in
             foreach (var group in families.GroupBy(family => family.Prefixes).Where(group => group.Count() > 1))
             {
                 var items = SmellFacts.Ordered(group, item => RuleHelpers.Location(item.Base)).ToArray();
-                c.ReportDiagnostic(Definition.Report(RuleHelpers.Location(items[0].Base),
+                var bases = items.Select(item => RuleHelpers.Location(item.Base));
+                var subclasses = SmellFacts.Ordered(items.SelectMany(item => item.Types), RuleHelpers.Location);
+                var sites = SmellFacts.LocalLocations(c.Compilation, bases.Concat(subclasses.Select(RuleHelpers.Location))).ToArray();
+                c.ReportDiagnostic(Definition.Preference(c.Options, sites[0],
                     $"Hierarchies {string.Join(", ", items.Select(item => item.Base.Name))} have corresponding subclass prefixes: {group.Key.Replace("|", ", ")}.",
-                    "heuristic", items.Skip(1).Select(item => RuleHelpers.Location(item.Base))
-                        .Concat(items.SelectMany(item => item.Types).Select(RuleHelpers.Location))));
+                    "heuristic", sites.Skip(1)));
             }
         });
     });

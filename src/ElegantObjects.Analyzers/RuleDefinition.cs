@@ -33,8 +33,8 @@ public sealed class RuleDefinition
     public string Category { get; }
 
     internal Diagnostic Preference(AnalyzerOptions options, Location location, string evidence,
-        IEnumerable<Location>? relatedLocations = null) =>
-        Report(location, evidence, relatedLocations: relatedLocations,
+        string confidence = "high", IEnumerable<Location>? relatedLocations = null) =>
+        Report(location, evidence, confidence, relatedLocations,
             informational: new AnalysisProfile(options, location.SourceTree!).Pragmatic);
 
     public Diagnostic Report(Location location, string evidence, string confidence = "high",

@@ -19,7 +19,7 @@ public sealed class PreserveWholeObjectTests
     [Fact]
     public async Task Project_reference_reports_the_local_call_without_the_foreign_declaration()
     {
-        var diagnostics = await AnalyzerTest.Run(Caller, enable: "EO0050", path: "Order.cs",
+        var diagnostics = await AnalyzerTest.Run(Caller, path: "Order.cs",
             reference: Library().ToMetadataReference());
 
         var diagnostic = Assert.Single(diagnostics, d => d.Id == "EO0050");
@@ -32,7 +32,7 @@ public sealed class PreserveWholeObjectTests
     [Fact]
     public async Task Same_project_keeps_the_declaration_in_another_file()
     {
-        var diagnostics = await AnalyzerTest.Run(Caller, enable: "EO0050", secondFile: Declaration);
+        var diagnostics = await AnalyzerTest.Run(Caller, secondFile: Declaration);
 
         var diagnostic = Assert.Single(diagnostics, d => d.Id == "EO0050");
         var declaration = Assert.Single(diagnostic.AdditionalLocations);
@@ -45,7 +45,7 @@ public sealed class PreserveWholeObjectTests
     {
         using var image = new MemoryStream();
         Assert.True(Library().Emit(image).Success);
-        var diagnostics = await AnalyzerTest.Run(Caller, enable: "EO0050",
+        var diagnostics = await AnalyzerTest.Run(Caller,
             reference: MetadataReference.CreateFromImage(image.ToArray()));
 
         Assert.DoesNotContain(diagnostics, d => d.Id == "EO0050");

@@ -25,7 +25,7 @@ public sealed class LazyClassRule() : SmellRule("EO0036", "lazy-class", "Review 
             reference.GetSyntax(c.CancellationToken) is MethodDeclarationSyntax method
             && (method.ExpressionBody?.Expression is LiteralExpressionSyntax || method.Body?.Statements.Count == 0)))
             return;
-        c.ReportDiagnostic(Definition.Report(RuleHelpers.Location(type),
+        c.ReportDiagnostic(Definition.Preference(c.Options, RuleHelpers.Location(type),
             $"Class '{type.Name}' has no instance state and {methods.Length} empty or literal-returning methods.", "heuristic"));
     }, SymbolKind.NamedType);
 }

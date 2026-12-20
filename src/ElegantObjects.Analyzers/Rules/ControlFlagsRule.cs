@@ -34,7 +34,7 @@ public sealed class ControlFlagsRule() : SmellRule("EO0045", "control-flags", "R
                     && SymbolEqualityComparer.Default.Equals(c.SemanticModel.GetSymbolInfo(assignment.Left, c.CancellationToken).Symbol, flag))
                 .ToArray();
             if (writes.Length != 0)
-                c.ReportDiagnostic(Definition.Report(condition.GetLocation(),
+                c.ReportDiagnostic(Definition.Preference(c.Options, condition.GetLocation(),
                     $"Loop condition reads boolean local '{flag.Name}', which is assigned a literal inside the loop.",
                     "heuristic", writes.Select(write => write.GetLocation())));
         }

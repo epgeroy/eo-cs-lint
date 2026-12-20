@@ -4,6 +4,8 @@ using System.Linq;
 using System.Threading.Tasks;
 using ElegantObjects.Analyzers;
 using ElegantObjects.Cli;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
 
 namespace ElegantObjects.Tests;
@@ -126,27 +128,33 @@ public sealed class CatalogSmellTests
     [MemberData(nameof(Cases))]
     public async Task Detects_each_catalog_candidate_with_actionable_feedback(string id, string positive, string negative)
     {
-        var diagnostic = Assert.Single((await AnalyzerTest.Run(positive, enable: id)).Where(d => d.Id == id));
+        var diagnostic = Assert.Single(await AnalyzerTest.Run(positive), d => d.Id == id);
+        Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
         Assert.Equal("source", diagnostic.Properties["analysisKind"]);
         Assert.False(string.IsNullOrWhiteSpace(diagnostic.Properties["evidence"]));
         Assert.False(string.IsNullOrWhiteSpace(diagnostic.Properties["suggestedAction"]));
         Assert.StartsWith("https://refactoring.guru/", diagnostic.Descriptor.HelpLinkUri, StringComparison.Ordinal);
         Assert.All(diagnostic.AdditionalLocations, location => Assert.True(location.IsInSource));
-        Assert.DoesNotContain(await AnalyzerTest.Run(negative, enable: id), d => d.Id == id);
+        Assert.DoesNotContain(await AnalyzerTest.Run(negative), d => d.Id == id);
     }
 
-    public static IEnumerable<object[]> OptInCases() => Cases().Where(row => (string)row[0] != "EO0023")
-        .Select(row => new[] { row[0], row[1] });
+    public static IEnumerable<object[]> PragmaticCases() => Cases().Select(row => new[] { row[0], row[1] });
 
     [Theory]
-    [MemberData(nameof(OptInCases))]
-    public async Task New_design_smells_are_opt_in(string id, string positive)
+    [MemberData(nameof(PragmaticCases))]
+    public async Task Pragmatic_keeps_catalog_findings_and_grades_review_candidates(string id, string positive)
     {
-        Assert.DoesNotContain(await AnalyzerTest.Run(positive), d => d.Id == id);
+        var diagnostics = await AnalyzerTest.Run(positive, options: new() { ["eo_profile"] = "pragmatic" });
+        var diagnostic = Assert.Single(diagnostics, d => d.Id == id);
+        var advisory = id is "EO0022" or "EO0025" or "EO0028" or "EO0030" or "EO0032" or "EO0036" or "EO0037"
+            or "EO0039" or "EO0041" or "EO0045" or "EO0047" or "EO0048" or "EO0050";
+        Assert.Equal(advisory ? DiagnosticSeverity.Info : DiagnosticSeverity.Warning, diagnostic.Severity);
+        if (advisory)
+            Assert.Equal("heuristic", diagnostic.Properties["confidence"]);
     }
 
     [Fact]
-    public void Every_opt_in_catalog_smell_has_positive_and_negative_cases()
+    public void Every_catalog_smell_has_positive_and_negative_cases()
     {
         var ids = Cases().Select(row => (string)row[0]).OrderBy(id => id).ToArray();
         var expected = RuleCatalog.Rules.OfType<ElegantObjects.Analyzers.Rules.SmellRule>()
@@ -157,7 +165,7 @@ public sealed class CatalogSmellTests
     [Fact]
     public async Task Cross_file_groups_include_related_locations_in_json_projection()
     {
-        var diagnostics = await AnalyzerTest.Run("class A { void Send(string street,string city,string zip) {} }", enable: "EO0024",
+        var diagnostics = await AnalyzerTest.Run("class A { void Send(string street,string city,string zip) {} }",
             secondFile: "class B { void Print(string street,string city,string zip) {} void Save(string street,string city,string zip) {} }");
         var diagnostic = Assert.Single(diagnostics.Where(d => d.Id == "EO0024"));
         var finding = Feedback.FromDiagnostic("Example.csproj", diagnostic);
@@ -166,14 +174,36 @@ public sealed class CatalogSmellTests
     }
 
     [Fact]
+    public async Task Inheritance_checks_only_report_locations_in_the_current_compilation()
+    {
+        var library = CSharpCompilation.Create("BaseTypes", [CSharpSyntaxTree.ParseText("""
+            public class Document { public virtual void Save() {} }
+            public class Renderer {}
+            """, path: "BaseTypes.cs")], [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        var findings = await AnalyzerTest.Run("""
+            class PdfDocument : Document { public override void Save() {} }
+            class XmlDocument : Document {}
+            class HtmlDocument : Document {}
+            class PdfRenderer : Renderer {}
+            class XmlRenderer : Renderer {}
+            class HtmlRenderer : Renderer {}
+            """, reference: library.ToMetadataReference());
+        Assert.Empty(Assert.Single(findings, d => d.Id == "EO0026").AdditionalLocations);
+        var families = Assert.Single(findings, d => d.Id == "EO0030");
+        Assert.All(families.AdditionalLocations.Prepend(families.Location),
+            location => Assert.Equal("Example.cs", location.SourceTree!.FilePath));
+    }
+
+    [Fact]
     public async Task Thresholds_are_configurable_for_local_and_compilation_rules()
     {
         Assert.DoesNotContain(await AnalyzerTest.Run("class C { void Run(int a,int b,int c,int d,int e) {} }",
-            enable: "EO0023", options: new() { ["eo_max_parameters"] = "5" }), d => d.Id == "EO0023");
+            options: new() { ["eo_max_parameters"] = "5" }), d => d.Id == "EO0023");
         Assert.Single((await AnalyzerTest.Run("class C { void Run() { System.Console.WriteLine(0); System.Console.WriteLine(1); } }",
-            enable: "EO0020", options: new() { ["eo_max_statements"] = "1" })).Where(d => d.Id == "EO0020"));
+            options: new() { ["eo_max_statements"] = "1" })).Where(d => d.Id == "EO0020"));
         Assert.Single((await AnalyzerTest.Run("class C { void A() { System.Console.WriteLine(1); } void B() { System.Console.WriteLine(1); } }",
-            enable: "EO0033", options: new() { ["eo_duplicate_min_statements"] = "1" })).Where(d => d.Id == "EO0033"));
+            options: new() { ["eo_duplicate_min_statements"] = "1" })).Where(d => d.Id == "EO0033"));
     }
 
     [Fact]
@@ -182,7 +212,7 @@ public sealed class CatalogSmellTests
         var diagnostics = await AnalyzerTest.Run("""
             interface I { void Run(int a,int b,int c,int d,int e); }
             class C : I { public void Run(int a,int b,int c,int d,int e) {} }
-            """, enable: "EO0023");
+            """);
         var diagnostic = Assert.Single(diagnostics.Where(d => d.Id == "EO0023"));
         Assert.Equal(1, diagnostic.Location.GetLineSpan().StartLinePosition.Line + 1);
     }
@@ -197,7 +227,7 @@ public sealed class CatalogSmellTests
                 public System.Action Action() => Used;
                 public string Name() => nameof(Named);
             }
-            """, enable: "EO0035");
+            """);
         Assert.DoesNotContain(diagnostics, d => d.Id == "EO0035");
     }
 
@@ -205,7 +235,7 @@ public sealed class CatalogSmellTests
     public async Task Generated_bodies_are_not_duplicate_candidates()
     {
         var diagnostics = await AnalyzerTest.Run("// <auto-generated/>\nclass A { void Run() { System.Console.WriteLine(1); } }",
-            enable: "EO0033", path: "A.g.cs",
+            path: "A.g.cs",
             secondFile: "class B { void Run() { System.Console.WriteLine(1); } }",
             options: new() { ["eo_duplicate_min_statements"] = "1" });
         Assert.DoesNotContain(diagnostics, d => d.Id == "EO0033");
@@ -219,7 +249,7 @@ public sealed class CatalogSmellTests
                 int First(int n) { switch(n) { case 1: return 10; case 2: return 10; default: return 0; } }
                 int Second(bool enabled) => enabled ? 1 : 1;
             }
-            """, enable: "EO0044");
+            """);
         var findings = diagnostics.Where(d => d.Id == "EO0044").ToArray();
         Assert.Equal(2, findings.Length);
         Assert.All(findings, diagnostic => Assert.Single(diagnostic.AdditionalLocations));
@@ -229,7 +259,7 @@ public sealed class CatalogSmellTests
     [Fact]
     public async Task Query_rule_does_not_treat_a_deferred_lambda_as_an_immediate_write()
     {
-        var diagnostics = await AnalyzerTest.Run("class C { int count; public System.Action GetIncrement() => () => count++; }", enable: "EO0049");
+        var diagnostics = await AnalyzerTest.Run("class C { int count; public System.Action GetIncrement() => () => count++; }");
         Assert.DoesNotContain(diagnostics, d => d.Id == "EO0049");
     }
 
@@ -238,6 +268,6 @@ public sealed class CatalogSmellTests
     [InlineData("bool Valid(int value) { var valid = value > 100; return valid; }")]
     public async Task Magic_numbers_inside_calculations_are_not_hidden_by_named_results(string member)
     {
-        Assert.Single((await AnalyzerTest.Run($"class C {{ {member} }}", enable: "EO0048")).Where(d => d.Id == "EO0048"));
+        Assert.Single((await AnalyzerTest.Run($"class C {{ {member} }}")).Where(d => d.Id == "EO0048"));
     }
 }

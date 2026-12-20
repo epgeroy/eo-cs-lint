@@ -36,7 +36,7 @@ public sealed class RuleTests
     [MemberData(nameof(Violations))]
     public async Task Reports_actionable_diagnostic_for_each_rule(string id, string code)
     {
-        var diagnostics = await AnalyzerTest.Run(code, enable: id);
+        var diagnostics = await AnalyzerTest.Run(code);
         var diagnostic = Assert.Single(diagnostics.Where(d => d.Id == id));
         Assert.True(diagnostic.Location.IsInSource);
         foreach (var key in new[] { "ruleName", "evidence", "rationale", "suggestedAction", "helpUri", "exampleBefore", "exampleAfter", "confidence", "fixKind" })
@@ -77,7 +77,7 @@ public sealed class RuleTests
     [MemberData(nameof(NegativeCases))]
     public async Task Respects_rule_boundaries(string id, string code, int count)
     {
-        var diagnostics = await AnalyzerTest.Run(code, enable: id);
+        var diagnostics = await AnalyzerTest.Run(code);
         Assert.Equal(count, diagnostics.Count(diagnostic => diagnostic.Id == id));
     }
 

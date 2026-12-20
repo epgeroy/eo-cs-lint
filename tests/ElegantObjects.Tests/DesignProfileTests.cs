@@ -20,7 +20,7 @@ public sealed class DesignProfileTests
     [InlineData("public record Values(System.Collections.Immutable.ImmutableArray<int> Items);")]
     public async Task Pragmatic_accepts_immutable_representations(string source)
     {
-        var diagnostics = await AnalyzerTest.Run(source, "EO0034", Pragmatic);
+        var diagnostics = await AnalyzerTest.Run(source, Pragmatic);
         Assert.DoesNotContain(diagnostics, d => d.Id is "EO0013" or "EO0012" or "EO0034" or "EO0001");
     }
 
@@ -77,8 +77,8 @@ public sealed class DesignProfileTests
                 public System.Collections.Generic.List<int> Items { get; } = new();
                 public int[] Data { get; init; } = [];
             }
-            """, "EO0034", Pragmatic);
-        Assert.Single(diagnostics.Where(d => d.Id == "EO0034"));
+            """, Pragmatic);
+        Assert.Equal(DiagnosticSeverity.Warning, Assert.Single(diagnostics, d => d.Id == "EO0034").Severity);
         var exposed = diagnostics.Where(d => d.Id == "EO0013").ToArray();
         Assert.Equal(2, exposed.Length);
         Assert.All(exposed, d => Assert.Contains("collection", d.GetMessage()));

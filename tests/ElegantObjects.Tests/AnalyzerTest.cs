@@ -25,7 +25,7 @@ internal static class AnalyzerTest
         }
         """;
 
-    internal static async Task<ImmutableArray<Diagnostic>> Run(string code, string? enable = null,
+    internal static async Task<ImmutableArray<Diagnostic>> Run(string code,
         Dictionary<string, string>? options = null, string path = "Example.cs", string? secondFile = null,
         MetadataReference? reference = null)
     {
@@ -37,9 +37,6 @@ internal static class AnalyzerTest
             trees.Add(CSharpSyntaxTree.ParseText(secondFile, path: "Other.cs"));
         var compilationOptions = new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
             nullableContextOptions: NullableContextOptions.Enable);
-        if (enable != null)
-            compilationOptions = compilationOptions.WithSpecificDiagnosticOptions(
-                new Dictionary<string, ReportDiagnostic> { [enable] = ReportDiagnostic.Warn });
         var compilation = CSharpCompilation.Create("Example", trees, References, compilationOptions);
         if (reference != null)
             compilation = compilation.AddReferences(reference);

@@ -27,9 +27,10 @@ public sealed class ValueOriginTests
     public async Task Tracks_distinct_member_origins_only_when_unambiguous(string setup, bool expected)
     {
         var source = Source.Replace("SETUP", setup);
+        var diagnostics = await AnalyzerTest.Run(source);
         foreach (var id in new[] { "EO0018", "EO0050" })
         {
-            var matches = (await AnalyzerTest.Run(source, id)).Where(d => d.Id == id).ToArray();
+            var matches = diagnostics.Where(d => d.Id == id).ToArray();
             if (expected)
                 Assert.Single(matches);
             else
@@ -55,9 +56,9 @@ public sealed class ValueOriginTests
     public async Task Does_not_infer_custom_deconstruction_or_flag_forwarding_as_behavior()
     {
         var source = Source.Replace("SETUP", "var (a,b,c,_) = o;");
-        Assert.DoesNotContain(await AnalyzerTest.Run(source.Replace("return a * b - c;", "return 0;"), "EO0018"),
+        Assert.DoesNotContain(await AnalyzerTest.Run(source.Replace("return a * b - c;", "return 0;")),
             d => d.Id == "EO0018");
         var custom = source.Replace("Other);", "Other) { public void Deconstruct(out int a, out int b, out int c, out int d) => a=b=c=d=1; }");
-        Assert.DoesNotContain(await AnalyzerTest.Run(custom, "EO0050"), d => d.Id == "EO0050");
+        Assert.DoesNotContain(await AnalyzerTest.Run(custom), d => d.Id == "EO0050");
     }
 }

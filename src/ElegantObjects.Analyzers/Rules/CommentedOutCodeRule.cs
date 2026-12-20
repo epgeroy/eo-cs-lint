@@ -20,6 +20,8 @@ public sealed class CommentedOutCodeRule() : SmellRule("EO0032", "commented-out-
             if (!trivia.IsKind(SyntaxKind.SingleLineCommentTrivia) && !trivia.IsKind(SyntaxKind.MultiLineCommentTrivia))
                 continue;
             var text = trivia.ToString();
+            if (trivia.IsKind(SyntaxKind.MultiLineCommentTrivia) && (text.Length < 4 || !text.EndsWith("*/", System.StringComparison.Ordinal)))
+                continue;
             text = text.StartsWith("//", System.StringComparison.Ordinal) ? text.Substring(2).Trim()
                 : text.Substring(2, text.Length - 4).Trim();
             if (!text.Contains(";") || text.StartsWith("TODO", System.StringComparison.OrdinalIgnoreCase))
@@ -27,7 +29,7 @@ public sealed class CommentedOutCodeRule() : SmellRule("EO0032", "commented-out-
             var parsed = SyntaxFactory.ParseStatement("{ " + text + " }");
             if (parsed.ContainsDiagnostics || !parsed.DescendantNodes().Any(node => node is ExpressionStatementSyntax or LocalDeclarationStatementSyntax))
                 continue;
-            c.ReportDiagnostic(Definition.Report(trivia.GetLocation(),
+            c.ReportDiagnostic(Definition.Preference(c.Options, trivia.GetLocation(),
                 "Comment text parses as a C# block containing executable statements.", "heuristic"));
         }
     });

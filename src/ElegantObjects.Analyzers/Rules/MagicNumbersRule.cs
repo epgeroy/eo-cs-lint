@@ -28,7 +28,7 @@ public sealed class MagicNumbersRule() : SmellRule("EO0048", "magic-numbers", "N
                 return;
         }
         catch (OverflowException) { }
-        c.ReportDiagnostic(Definition.Report(literal.GetLocation(),
+        c.ReportDiagnostic(Definition.Preference(c.Options, literal.GetLocation(),
             $"Numeric literal '{literal.Token.Text}' is embedded in executable logic rather than a named initializer.", "heuristic"));
     }, SyntaxKind.NumericLiteralExpression);
 }

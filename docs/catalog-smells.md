@@ -5,11 +5,36 @@ The [Refactoring.Guru catalog](https://refactoring.guru/refactoring/catalog) lis
 plus the refactoring-derived candidates discussed below. Detection is intentionally
 bounded: a match is evidence for a design review, not proof of inappropriate design.
 
-EO0020–EO0050 except EO0023 are disabled by default. Enable source rules with
-`dotnet_diagnostic.EO0020.severity = warning` (substitute the desired ID), or use
-[`config/catalog-review.editorconfig`](../config/catalog-review.editorconfig).
+All 21 source-based catalog smells and the additional source detectors run by
+default. Divergent Change and Shotgun Surgery require [Git history](#git-history-detectors).
 Thresholds use positive integers; invalid/zero/negative values fall back to defaults.
 Existing EO0001–EO0019 behavior is documented in [rules.md](rules.md).
+
+## Profile severities
+
+Strict reports all source matches as warnings. Pragmatic keeps the following
+review candidates visible as information, which does not fail the CLI:
+
+| Area | Informational in pragmatic |
+|---|---|
+| Bloaters | EO0022 Primitive Obsession |
+| Object-orientation abusers | EO0025 Alternative Classes, EO0028 Temporary Field |
+| Change preventers | EO0030 Parallel Inheritance Hierarchies |
+| Dispensables | EO0032 Commented-out Code, EO0036 Lazy Class, EO0037 Speculative Generality |
+| Couplers | EO0039 Incomplete Library Class, EO0041 Middle Man |
+| Refactoring candidates | EO0045 Control Flags, EO0047 Multi-purpose Variables, EO0048 Magic Numbers, EO0050 Preserve Whole Object |
+
+All other **source detectors listed below** warn in both profiles when they
+match, including EO0018 Feature Envy and EO0034 Data Class. Pragmatic mode
+still exempts immutable data contracts. For grouped findings the primary
+location determines the profile. Confidence describes the evidence independently
+of severity.
+
+Explicit Roslyn settings override these levels. For example, use
+`dotnet_diagnostic.EO0048.severity = warning` to escalate magic numbers, or
+`dotnet_diagnostic.EO0048.severity = none` to disable that rule. The optional
+[`config/catalog-review.editorconfig`](../config/catalog-review.editorconfig)
+sets all listed diagnostics to warnings.
 
 ## Source detectors
 
@@ -21,7 +46,7 @@ Existing EO0001–EO0019 behavior is documented in [rules.md](rules.md).
 | EO0023 | Long Parameter List | More than `eo_max_parameters` (4) parameters on an ordinary method or constructor. Overrides and explicit/implicit interface implementations are exempt; interface declarations themselves are checked. Counts optional/params/extension receiver parameters as declared parameters. |
 | EO0024 | Data Clumps | The same ordered adjacent group of `eo_data_clump_size` (3) parameter names, types, and ref kinds occurs in at least `eo_data_clump_occurrences` (3) method/constructor declarations. Contract implementations are excluded. One finding per exact group, with related declarations. |
 | EO0025 | Alternative Classes with Different Interfaces | Two classes without implemented interfaces expose at least two public methods with matching return/parameter types and token-identical bodies but different method-name sets. This is a structural candidate, not semantic equivalence. |
-| EO0026 | Refused Bequest | An override has an empty body or unconditionally throws `NotSupportedException` / `NotImplementedException`. The base declaration is attached when available. Optional hooks can be deliberate. |
+| EO0026 | Refused Bequest | An override has an empty body or unconditionally throws `NotSupportedException` / `NotImplementedException`. The base declaration is attached when in the same compilation. Optional hooks can be deliberate. |
 | EO0027 | Switch Statements | Two or more switches repeat the same string/enum selector and at least three labels. Field/property selectors use symbol display identities; parameters use type and name. Statement and expression switches are compared within their own syntax form. |
 | EO0028 | Temporary Field | A private mutable nullable field has reads and assignments, with all references in one ordinary method. Suggests reviewing operation-local state, but cannot prove absence of intentional cross-call persistence. |
 | EO0030 | Parallel Inheritance Hierarchies | Two source base classes each have at least three direct subclasses with identical prefix sets and base-name suffixes, e.g. `PdfDocument` / `PdfRenderer`. A naming-based structural heuristic, not proof they must evolve together. |

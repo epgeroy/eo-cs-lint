@@ -8,7 +8,7 @@ using Microsoft.CodeAnalysis.Operations;
 
 namespace ElegantObjects.Analyzers.Rules;
 
-/// <summary>A deliberately opt-in, receiver-aware heuristic, not a proof of poor design.</summary>
+/// <summary>A receiver-aware heuristic for misplaced decisions and calculations.</summary>
 public sealed class FeatureEnvyRule : IElegantObjectsRule
 {
     public RuleDefinition Definition { get; } = new("EO0018", "feature-envy", "Keep behavior close to its data",
@@ -17,7 +17,7 @@ public sealed class FeatureEnvyRule : IElegantObjectsRule
         "https://refactoring.guru/smells/feature-envy",
         "decimal Total(Order order) => order.UnitPrice * order.Quantity * (1 - order.Discount);",
         "// In Order:\npublic decimal Total() => unitPrice * quantity * (1 - discount);\n// Caller:\norder.Total();",
-        enabledByDefault: false, category: "behavioral");
+        category: "behavioral");
 
     public void Initialize(AnalysisContext context) => context.RegisterSyntaxNodeAction(c =>
     {

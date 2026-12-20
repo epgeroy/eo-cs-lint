@@ -14,7 +14,10 @@ per file. `eo_detect_trivial_getters` and `eo_detect_repeated_domain_decisions`
 default to `true` in both profiles.
 
 Structural findings describe observable design costs. Behavioral findings point
-to possible misplaced responsibility. Both default to warning when enabled.
+to possible misplaced responsibility. Both profiles enable all 51 source rules.
+Strict reports warnings. Pragmatic
+reports selected [catalog candidates](catalog-smells.md#profile-severities)
+as information without changing their category or confidence.
 Philosophical preferences (EO0004, EO0005, EO0008, EO0011, EO0014, EO0015,
 EO0051 and EO0052) are warnings in strict and informational in pragmatic.
 EO0009 also reports allowed factories as informational review items. Explicit
@@ -48,7 +51,7 @@ severity and category. See the [configuration example](../README.md#rule-configu
 - With `eo_allow_immutable_data_contracts`, EO0013 accepts read-only/`init`
   members of data containers and value objects. A mutable member still warns
   without making immutable siblings on a data container violations. EO0034
-  remains opt-in and can report mutable records with two or more public stored
+  warns in both profiles for mutable records with two or more public stored
   members. It excludes value objects in both profiles.
 - In pragmatic mode, the state rules and EO0001 respect overrides, implemented
   interface contracts and explicit member serialization attributes (`DataMember`,
@@ -136,7 +139,8 @@ Conditional skip semantics and additional test frameworks can be added as rules 
 
 ## EO0018: Feature Envy
 
-Disabled by default. Enable via `dotnet_diagnostic.EO0018.severity = warning`.
+Enabled as a warning in both profiles. Set `dotnet_diagnostic.EO0018.severity = none`
+to disable it for a scope that deliberately separates data and behavior.
 
 For each ordinary method body:
 

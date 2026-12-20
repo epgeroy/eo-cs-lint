@@ -36,7 +36,7 @@ public sealed class PrimitiveObsessionRule() : SmellRule("EO0022", "primitive-ob
                     .Any(name => symbols.Contains(model.GetSymbolInfo(name, c.CancellationToken).Symbol, SymbolEqualityComparer.Default));
             }));
             if (validators >= 2)
-                c.ReportDiagnostic(Definition.Report(location,
+                c.ReportDiagnostic(Definition.Preference(c.Options, location,
                     $"'{type.Name}' has {symbols.Length} '{group.Key!.ToDisplayString()}' state members ({string.Join(", ", symbols.Select(s => s.Name))}) referenced in comparisons by {validators} methods.",
                     "heuristic", symbols.Select(RuleHelpers.Location)));
         }

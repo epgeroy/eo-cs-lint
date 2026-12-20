@@ -1,4 +1,3 @@
-using System.Linq;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
@@ -15,7 +14,7 @@ public sealed class RefusedBequestRule() : SmellRule("EO0026", "refused-bequest"
     public override void Initialize(AnalysisContext context) => context.RegisterSyntaxNodeAction(c =>
     {
         var method = (MethodDeclarationSyntax)c.Node;
-        if (c.SemanticModel.GetDeclaredSymbol(method, c.CancellationToken) is not { IsOverride: true } symbol)
+        if (c.SemanticModel.GetDeclaredSymbol(method, c.CancellationToken) is not { OverriddenMethod: { } overridden } symbol)
             return;
         var empty = method.Body?.Statements.Count == 0;
         var thrown = method.ExpressionBody?.Expression is ThrowExpressionSyntax expression ? expression.Expression
@@ -24,7 +23,7 @@ public sealed class RefusedBequestRule() : SmellRule("EO0026", "refused-bequest"
         if (empty || exception is "System.NotSupportedException" or "System.NotImplementedException")
             c.ReportDiagnostic(Definition.Report(method.Identifier.GetLocation(),
                 $"Override '{symbol.Name}' {(empty ? "has an empty body" : "unconditionally throws " + exception)}.", "heuristic",
-                symbol.OverriddenMethod!.Locations.Where(location => location.IsInSource)));
+                SmellFacts.LocalLocations(c.Compilation, overridden.Locations)));
     }, SyntaxKind.MethodDeclaration);
 }
 

@@ -45,7 +45,7 @@ public sealed class AlternativeClassesRule() : SmellRule("EO0025", "alternative-
                 var items = SmellFacts.Ordered(group, item => RuleHelpers.Location(item.Type)).ToArray();
                 if (items.Select(item => item.Names).Distinct().Count() < 2)
                     continue;
-                c.ReportDiagnostic(Definition.Report(RuleHelpers.Location(items[0].Type),
+                c.ReportDiagnostic(Definition.Preference(c.Options, RuleHelpers.Location(items[0].Type),
                     $"Classes {string.Join("; ", items.Select(item => item.Type.Name + " [" + item.Names + "]"))} have token-identical public method bodies and matching type signatures, but different API names.",
                     "heuristic", items.Skip(1).Select(item => RuleHelpers.Location(item.Type))));
             }

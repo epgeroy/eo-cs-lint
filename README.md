@@ -4,7 +4,7 @@ An extensible **Roslyn** Elegant Objects C# linter inspired by the 17 rules in
 [`eo-kt-lint`](https://github.com/Skufler/eo-kt-lint).
 Includes a NuGet analyzer for IDE/build feedback and a .NET CLI for agents and CI.
 
-The catalog contains **53 rules: 51 Roslyn rules and 2 optional Git-history checks**.
+The catalog contains **53 rules: 51 Roslyn rules enabled by default and 2 optional Git-history checks**.
 See the [full smell inventory and detection boundaries](docs/catalog-smells.md).
 
 Every EO diagnostic has a stable ID, precise source span, observed evidence, rationale,
@@ -83,14 +83,14 @@ dotnet run --no-build --project src/ElegantObjects.Cli -- examples/FeatureEnvy/F
 
 [`Invoice.Total`](examples/FeatureEnvy/Invoice.cs) accesses three members of `order`.
 The feedback suggests moving the calculation into `Order`, with a link to
-[Feature Envy](https://refactoring.guru/smells/feature-envy). The rule is opt-in because
+[Feature Envy](https://refactoring.guru/smells/feature-envy). Review the evidence:
 Strategy, Visitor, and similar designs can intentionally separate data and behavior.
 
 ## IDE/build integration and local packaging
 
 ```sh
 dotnet pack ElegantObjects.slnx -c Release -o artifacts/packages
-dotnet tool install ElegantObjects.Cli --version 0.4.0 \
+dotnet tool install ElegantObjects.Cli --version 0.5.0 \
   --add-source ./artifacts/packages --tool-path ./artifacts/tools
 ./artifacts/tools/eo-lint /path/to/App.csproj
 ```
@@ -99,7 +99,7 @@ Install the locally built analyzer into a consumer project:
 
 ```sh
 dotnet add /path/to/App.csproj package ElegantObjects.Analyzers \
-  --version 0.4.0 --source "$PWD/artifacts/packages"
+  --version 0.5.0 --source "$PWD/artifacts/packages"
 ```
 
 Use `PrivateAssets="all"` on its `PackageReference` to keep analyzer tooling from
@@ -134,22 +134,23 @@ artifacts. The publishing job exchanges GitHub's OIDC token for a short-lived
 NuGet key and pushes those exact packages. Push/PR events perform the normal build;
 the publish job runs on manual dispatch. API-key secrets are not needed for this flow.
 
-The version comes from `Directory.Build.props` (currently `0.4.0`). Increment it
+The version comes from `Directory.Build.props` (currently `0.5.0`). Increment it
 before publishing changed package contents. Reruns skip versions already uploaded,
 which also allows retrying after only one of the two packages was published.
 
 After NuGet validation and indexing complete, consumers can install with:
 
 ```sh
-dotnet add MyApp.csproj package ElegantObjects.Analyzers --version 0.4.0
-dotnet tool install --global ElegantObjects.Cli --version 0.4.0
+dotnet add MyApp.csproj package ElegantObjects.Analyzers --version 0.5.0
+dotnet tool install --global ElegantObjects.Cli --version 0.5.0
 ```
 
 ## Rule configuration
 
-**Strict** is the default. EO0001–EO0017, EO0019, EO0023 and EO0051–EO0053
-default to warnings. EO0023 (long parameter lists) and EO0053 (repeated domain
-decisions) are enabled in both profiles.
+**Strict** is the default. All 51 source rules run by default in both profiles.
+Strict reports matches as warnings. Pragmatic reports selected review candidates
+as information and recognizes idiomatic C# exemptions. Only Divergent Change
+(EO0029) and Shotgun Surgery (EO0031) require `--history-commits`.
 
 Select **pragmatic** for idiomatic C# contracts and informational design
 preferences. The first line under `[*.cs]` selects the profile; the other lines
@@ -175,6 +176,8 @@ eo_repeated_decision_min_occurrences = 3
 | Public enum constants | Warning | Allowed |
 | Named factory constructing the enclosing type | Warning | Info |
 | Unsealed class and other philosophical preferences | Warning | Info |
+| Feature Envy, Duplicate Code and Long Parameter List | Warning | Warning |
+| Primitive Obsession, Middle Man and Magic Numbers | Warning | Info |
 | Same foreign-data decision in three methods | Warning | Warning |
 
 In strict mode the three `eo_allow_*` flags default to `false`. Unknown profile
@@ -240,7 +243,7 @@ Run `eo-lint rules` for the full machine-readable rule catalog and examples.
 | EO0015 | single-primary-constructor | At most one explicit instance constructor |
 | EO0016 | skip-requires-reason | Explain suppressed diagnostics and skipped tests |
 | EO0017 | test-must-assert | Recognized direct assertions in test methods |
-| EO0018 | feature-envy | Opt-in decisions and computations dominated by one collaborator's data |
+| EO0018 | feature-envy | Decisions and computations dominated by one collaborator's data |
 | EO0019 | name-complex-conditions | Chains of 3+ predicates must express inline checks through named boolean values/calls |
 | EO0023 | long-parameter-list | More than 4 method or constructor parameters by default |
 | EO0051 | one-type-per-file | Declare one top-level class, record, struct, interface, or enum per file |
@@ -291,17 +294,17 @@ See [Decompose Conditional](https://refactoring.guru/decompose-conditional) and 
 
 ## Catalog smell review
 
-The broader design-smell rules EO0020–EO0050, except EO0023, are **opt-in**. Enable individual
-rules in `.editorconfig`, or merge the supplied
-[catalog review profile](config/catalog-review.editorconfig) into your configuration.
-The profile enables every catalog candidate, including Feature Envy, alongside the
-existing EO defaults.
+No extra configuration is needed for the source detectors. See the
+[profile severity table](docs/catalog-smells.md#profile-severities) for the
+pragmatic defaults. The optional [catalog review configuration](config/catalog-review.editorconfig)
+explicitly sets catalog severities to warning, overriding pragmatic information
+levels. To tune individual rules instead, use `.editorconfig`:
 
 ```ini
 [*.cs]
-dotnet_diagnostic.EO0023.severity = warning
+dotnet_diagnostic.EO0023.severity = error
 dotnet_diagnostic.EO0033.severity = suggestion
-dotnet_diagnostic.EO0040.severity = warning
+dotnet_diagnostic.EO0040.severity = none
 eo_max_parameters = 4
 eo_duplicate_min_statements = 5
 eo_message_chain_length = 3

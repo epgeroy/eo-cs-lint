@@ -30,7 +30,7 @@ public sealed class IncompleteLibraryClassRule() : SmellRule("EO0039", "incomple
                 .Where(group => group.Count() >= 3 && group.Select(method => method.ContainingType).Distinct(SymbolEqualityComparer.Default).Count() >= 2))
             {
                 var items = SmellFacts.Ordered(group, RuleHelpers.Location).ToArray();
-                c.ReportDiagnostic(Definition.Report(RuleHelpers.Location(items[0]),
+                c.ReportDiagnostic(Definition.Preference(c.Options, RuleHelpers.Location(items[0]),
                     $"{items.Length} extension methods across multiple classes adapt metadata type '{group.Key!.ToDisplayString()}'.",
                     "heuristic", items.Skip(1).Select(RuleHelpers.Location)));
             }
